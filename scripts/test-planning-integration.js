@@ -140,6 +140,14 @@ try {for(let i=0;i<60;i++){try{if((await fetch(base+'/api/tv')).ok)break;}catch{
    assert.deepEqual(db.prepare('SELECT id,planningValide FROM pieces ORDER BY id').all(),beforeDirection);
    assert((await req('/api/admin/ai-usage','GET',null,d)).data.users.find(x=>x.id==='u1').totalTokens>=8);
    console.log('✅ Assistant Direction : droits, contexte, lecture seule et comptage IA');
+   mockAnswer={answer:'Je prépare un brouillon.',action:'prioritize',pieceId:id,pieceIds:[id,'faux'],machineIds:['m1','faux']};
+   const aiDraft=await req('/api/direction/assistant','POST',{question:`Prépare un brouillon pour ${id}`},d);
+   assert.equal(aiDraft.status,200);assert(aiDraft.data.proposal?.id);assert.deepEqual(aiDraft.data.pieceIds,[id]);assert.deepEqual(aiDraft.data.machineIds,['m1']);
+   assert.deepEqual(db.prepare('SELECT id,planningValide FROM pieces ORDER BY id').all(),beforeDirection);
+   mockAnswer={answer:'Une idée',action:'reassign',operationId:'inexistant',machineId:'m1'};
+   const invalidAi=await req('/api/direction/assistant','POST',{question:'Prépare une réaffectation'},d);assert.equal(invalidAi.status,200);assert(!invalidAi.data.proposal);assert(invalidAi.data.actionError);
+   console.log('✅ Assistant Direction : brouillon contrôlé, IDs vérifiés, aucune publication');
+
 
    const chef=(await req('/api/login','POST',{username:'chef',password:'1234'})).data.token;assert(chef);
    assert.equal((await req('/api/admin/ai-usage','GET',null,chef)).status,403);

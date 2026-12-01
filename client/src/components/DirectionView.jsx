@@ -33,7 +33,7 @@ function nowLinePercent() {
   return Math.max(0, Math.min(100, ((mins - start) / (end - start)) * 100));
 }
 
-export default function DirectionView({ state, user, reload, activePanel = 'overview', search = '', onOpenPlanning, onOpenTokens, onOpenChef }) {
+export default function DirectionView({ state, user, reload, activePanel = 'overview', search = '', onOpenPlanning, onOpenTokens, onOpenChef, directionProposal, onDirectionProposal }) {
   const activeMachines = state.machines.filter(m => m.actif);
   const operators = state.users.filter(u => u.role === 'operateur' && u.actif !== 0);
 
@@ -836,7 +836,7 @@ export default function DirectionView({ state, user, reload, activePanel = 'over
             ))}
           </div>
 
-          <DirectionAssistant />
+          <DirectionAssistant state={state} onOpenPiece={setTimelinePiece} onOpenPlanning={onOpenPlanning} onShowProposal={onDirectionProposal} />
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
             <div className="lg:col-span-2 min-w-0"><DirectionMachines onOpenPlanning={onOpenPlanning}/></div>
             <AttentionDirection state={state} onOpenPlanning={onOpenPlanning} onOpenChef={onOpenChef} onOpenPiece={setTimelinePiece}/>
@@ -915,7 +915,7 @@ export default function DirectionView({ state, user, reload, activePanel = 'over
             </div>
           </div>
 
-          <DirectionAssistant />
+          <DirectionAssistant state={state} onOpenPiece={setTimelinePiece} onOpenPlanning={onOpenPlanning} onShowProposal={onDirectionProposal} />
           <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-100">Les totaux mélangent les données enregistrées sur toutes les périodes. La charge compare les opérations ouvertes à une capacité journalière ; ce n’est pas une charge du jour. Les écarts prévu/réel ne mesurent pas à eux seuls la performance d’une personne.</div>
           {/* 5 TRS & SETUP KPIS */}
           <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
@@ -1060,7 +1060,7 @@ export default function DirectionView({ state, user, reload, activePanel = 'over
       )}
 
       {/* Planning unique partagé avec le chef d'atelier. */}
-      {activePanel === 'planning' && <ChefPlanningTab state={state} reload={reload} showToast={showToast} />}
+      {activePanel === 'planning' && <ChefPlanningTab state={state} reload={reload} showToast={showToast} incomingProposal={directionProposal} />}
 
       {/* PANEL 4: SIMULATOR */}
       {activePanel === 'simulator' && (
