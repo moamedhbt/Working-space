@@ -150,6 +150,18 @@ try {for(let i=0;i<60;i++){try{if((await fetch(base+'/api/tv')).ok)break;}catch{
 
 
    const chef=(await req('/api/login','POST',{username:'chef',password:'1234'})).data.token;assert(chef);
+   const pending=(await req('/api/pieces','POST',{nom:'OF à confirmer',client:'Client essai',chuteDispo:true,machineId:'m1',operateurId:'u4'},chef));assert.equal(pending.status,201);const pendingId=pending.data.id;
+   mockAnswer={answer:'Voici l’aperçu.',action:'approve_of',pieceId:pendingId};
+   let preview=await req('/api/direction/assistant','POST',{question:`Prépare validation ${pendingId}`},d);assert.equal(preview.status,200);assert.equal(preview.data.approval.id,pendingId);assert.equal(db.prepare('SELECT validationDirection FROM pieces WHERE id=?').get(pendingId).validationDirection,0);
+   assert.equal((await req('/api/direction/confirm-approval','POST',preview.data.approval,chef)).status,403);
+   db.prepare('UPDATE pieces SET nom=? WHERE id=?').run('Modifié',pendingId);assert.equal((await req('/api/direction/confirm-approval','POST',preview.data.approval,d)).status,409);
+   preview=await req('/api/direction/assistant','POST',{question:`Prépare validation ${pendingId}`},d);
+   assert.equal((await req('/api/direction/confirm-approval','POST',preview.data.approval,d)).status,200);
+   assert.equal(db.prepare('SELECT validationDirection FROM pieces WHERE id=?').get(pendingId).validationDirection,1);
+   assert.equal((await req('/api/direction/confirm-approval','POST',preview.data.approval,d)).status,409);
+   db.prepare('DELETE FROM pieces WHERE id=?').run(pendingId);
+   console.log('✅ Validation OF assistant : aperçu, rôle, changement concurrent, confirmation et anti-rejeu');
+
    assert.equal((await req('/api/admin/ai-usage','GET',null,chef)).status,403);
    assert.equal((await req('/api/admin/ai-usage/u3/limit','PUT',{dailyLimit:-1},d)).status,400);
    assert.equal((await req('/api/admin/ai-usage/u3/limit','PUT',{dailyLimit:20},d)).status,200);
