@@ -3,7 +3,7 @@ const fs=require('fs'),os=require('os'),path=require('path'),{spawn}=require('ch
 const {createFullBackup}=require('./fullBackup');
 function makeManager({enabled, snapshot, publish, delay=3000, retry=60000}){
  let revision=0,completed=0,running=false,timer=null,lastSuccess=null,lastError=null;
- function state(){return {enabled,running,pending:revision>completed,lastSuccess,lastError,scope:'État de cette instance uniquement ; sauvegarde asynchrone, capture non atomique, aucune restauration automatique.'}}
+ function state(){return {enabled,running,pending:revision>completed,lastSuccess,lastError,restoreConfigured:process.env.BACKUP_GITHUB_RESTORE==='1',scope:'État de cette instance uniquement ; sauvegarde asynchrone et capture non atomique.'}}
  function schedule(ms){if(!enabled||running||timer)return;timer=setTimeout(()=>{timer=null;flush()},ms);timer.unref?.()}
  function changed(){if(!enabled)return;revision++;schedule(delay)}
  async function flush(){if(!enabled||running||revision<=completed)return;running=true;const target=revision;try{const archive=await snapshot();if(archive.manifest.missingReferencedUploads.length)throw Error('Des fichiers référencés sont absents.');await publish(archive.buffer);completed=target;lastSuccess=new Date().toISOString();lastError=null}catch(e){lastError=String(e.message||'Échec de la sauvegarde.').slice(0,300)}finally{running=false;if(revision>completed)schedule(lastError?retry:delay)}}

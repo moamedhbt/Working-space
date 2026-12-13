@@ -1611,7 +1611,7 @@ export default function DirectionView({ state, user, reload, activePanel = 'over
                 <div className="font-semibold">Copie GitHub chiffrée : {!githubBackupStatus ? 'état indisponible' : !githubBackupStatus.enabled ? 'non activée' : githubBackupStatus.lastError ? 'échec — nouvelle tentative prévue' : githubBackupStatus.running ? 'en cours' : githubBackupStatus.pending ? 'en attente' : githubBackupStatus.lastSuccess ? 'dernier envoi réussi' : 'aucun envoi confirmé sur cette instance'}</div>
                 {githubBackupStatus?.lastSuccess && <div>Dernier envoi confirmé sur cette instance : {new Date(githubBackupStatus.lastSuccess).toLocaleString('fr-FR')}</div>}
                 {githubBackupStatus?.lastError && <div className="text-amber-300">{githubBackupStatus.lastError}</div>}
-                <div>Envoi asynchrone, capture non atomique ; des changements récents peuvent être perdus. L’état redémarre avec le serveur. Aucune restauration automatique.</div>
+                <div>Envoi asynchrone, capture non atomique : des changements récents peuvent être perdus. L’état redémarre avec le serveur. {githubBackupStatus?.restoreConfigured ? 'Récupération au démarrage configurée ; ne garantit pas les dernières actions.' : 'Récupération au démarrage non activée.'}</div>
                 {githubBackupStatus?.enabled && <button type="button" onClick={runGithubBackup} className="text-cyan-300 underline">Demander une copie maintenant</button>}
               </div>
               {backupNotice && <div role="status" className="rounded border border-amber-500/40 bg-amber-500/10 p-2 text-amber-200">{backupNotice}</div>}
