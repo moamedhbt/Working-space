@@ -1,3 +1,4 @@
+console.log('Démarrage Atelier : chargement des modules.');
 const express = require('express');
 const fs = require('fs');
 const path = require('path');
@@ -99,12 +100,15 @@ app.use((req, res) => {
 });
 
 async function initializeSafely(){
+  console.log('Démarrage Atelier : vérification de la récupération.');
   if(fs.existsSync(`${DB_FILE}.github-restore-in-progress`))throw Error('Restauration précédente incomplète : démarrage bloqué.');
   if(process.env.BACKUP_GITHUB_RESTORE==='1'){
     const result=await recoverGithub(DB_FILE,UPLOADS_DIR);
     console.log(`Copie GitHub vérifiée récupérée (${result.files} fichiers, date ${result.createdAt}).`);
   }
+  console.log('Démarrage Atelier : initialisation de la base.');
   await initDB();
+  console.log('Démarrage Atelier : base initialisée, ouverture du port.');
 }
 initializeSafely().then(() => {
   app.listen(PORT, '0.0.0.0', () => {
