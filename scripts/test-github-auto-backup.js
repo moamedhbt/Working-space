@@ -4,6 +4,7 @@ const wait=()=>new Promise(r=>setTimeout(r,15));
  m.changed();await wait();assert.equal(copies,1);assert(!m.state().pending);assert(m.state().lastSuccess);
  fail=true;m.changed();await wait();assert(m.state().pending);assert(m.state().lastError);fail=false;await new Promise(r=>setTimeout(r,30));assert(!m.state().pending);assert.equal(m.state().lastError,null);
  let finish;const hold=makeManager({enabled:true,delay:1000,retry:10,snapshot:async()=>({buffer:Buffer.from('a'),manifest:{missingReferencedUploads:[]}}),publish:()=>new Promise(r=>finish=r)});hold.changed();const running=hold.flush();await wait();hold.changed();finish();await running;assert(hold.state().pending,'a later write must remain pending');
+ let periodicCopies=0;const periodic=makeManager({enabled:true,delay:1,retry:10,intervalMs:20,snapshot:async()=>({buffer:Buffer.from('a'),manifest:{missingReferencedUploads:[]}}),publish:async()=>{periodicCopies++}});await new Promise(r=>setTimeout(r,75));assert(periodicCopies>=2,'la sauvegarde périodique doit être déclenchée quand le serveur tourne');periodic.close();const stopped=periodicCopies;await new Promise(r=>setTimeout(r,35));assert.equal(periodicCopies,stopped);
  const disabled=makeManager({enabled:false,snapshot:()=>{throw Error('unexpected')},publish:()=>{}});disabled.changed();assert(!disabled.state().pending);await disabled.flush();
- console.log('✅ File de sauvegarde : désactivée par défaut, changement concurrent, erreur et nouvelle tentative.');
+ m.close();hold.close();disabled.close();console.log('✅ File de sauvegarde : période simulée, désactivation, concurrence, erreur et nouvelle tentative.');
 })().catch(e=>{console.error(e);process.exitCode=1});
