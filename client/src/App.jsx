@@ -1,3 +1,4 @@
+import PushControl, {removeCurrentPush} from './components/PushControl';
 import React, { useState, useEffect, useRef } from 'react';
 import {
   LogOut, Cpu, BarChart3, Calendar, Sliders, FolderOpen,
@@ -139,6 +140,11 @@ export default function App() {
     setTab(defaultTabForRole(u.role));
   }
 
+  async function handleLogout() {
+    await Promise.race([removeCurrentPush(),new Promise(resolve=>setTimeout(resolve,2000))]);
+    clearAuthToken();setDirectionProposal(null);setDirectionMessages([]);setUser(null);
+  }
+
   if (authChecking) {
     return (
       <div className="min-h-screen bg-[#0B0F14] text-slate-300 flex items-center justify-center text-xs font-mono-num">
@@ -241,7 +247,7 @@ export default function App() {
 
         <div className="p-2.5 border-t border-[#1E2A38]">
           <button
-            onClick={() => { clearAuthToken(); setDirectionProposal(null); setDirectionMessages([]); setUser(null); }}
+            onClick={handleLogout}
             className="w-full px-2.5 py-2 rounded-[6px] text-xs text-slate-400 hover:text-white hover:bg-[#111821] flex items-center gap-2.5 cursor-pointer"
           >
             <LogOut className="w-4 h-4 shrink-0" />
@@ -277,11 +283,12 @@ export default function App() {
               />
               <kbd className="text-[10px] px-1 py-0.5 rounded bg-[#0B0F14] border border-[#1E2A38] font-mono-num">Ctrl K</kbd>
             </div>
+            {user.role !== 'tv' && <PushControl user={user} />}
             <span className="px-2 py-0.5 rounded-[6px] bg-[#22D3EE]/10 border border-[#22D3EE]/30 text-[#22D3EE] text-xs font-medium">
               {user.nom}
             </span>
             <button
-              onClick={() => { clearAuthToken(); setDirectionProposal(null); setDirectionMessages([]); setUser(null); }}
+              onClick={handleLogout}
               className="md:hidden p-1.5 rounded-[6px] border border-[#1E2A38] text-slate-400 hover:text-white"
               title="Déconnexion"
             >

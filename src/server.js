@@ -8,6 +8,7 @@ const authRoutes = require('./routes/auth.routes');
 const piecesRoutes = require('./routes/pieces.routes');
 const planningRoutes = require('./routes/planning.routes');
 const adminRoutes = require('./routes/admin.routes');
+const pushRoutes = require('./routes/push.routes');
 const {manager:githubBackup}=require('./services/githubAutoBackup');
 
 const PORT = process.env.PORT || 3000;
@@ -76,6 +77,7 @@ app.use('/api',(req,res,next)=>{
  next();
 });
 app.use('/api', authRoutes);
+app.use('/api', pushRoutes);
 app.use('/api', piecesRoutes);
 app.use('/api', planningRoutes);
 app.use('/api', adminRoutes);

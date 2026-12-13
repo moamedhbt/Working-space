@@ -417,10 +417,11 @@ function computeOpPlannedMin(tempsReglageMin, tempsUnitaireMin, quantitePrevue, 
 }
 
 function logAudit(user, action, details) {
+  const auditId='log_' + Date.now() + '_' + Math.floor(Math.random() * 10000);
   runSql(
     'INSERT INTO audit_logs (id, userId, user, role, action, details, createdAt) VALUES (?,?,?,?,?,?,?)',
     [
-      'log_' + Date.now() + '_' + Math.floor(Math.random() * 10000),
+      auditId,
       user?.id || null,
       user?.nom || 'Système',
       user?.role || 'system',
@@ -429,6 +430,10 @@ function logAudit(user, action, details) {
       new Date().toLocaleString('fr-FR')
     ]
   );
+  // Dispatch only after the surrounding synchronous transaction has committed.
+  if (require('../services/pushNotifications').isSupportedAction(action)) {
+    setImmediate(() => { try { if (queryOne('SELECT id FROM audit_logs WHERE id = ?', [auditId])) require('../services/pushNotifications').dispatch(action, user?.id, details).catch(() => console.warn('Notification push : échec de traitement.')); } catch (err) { console.warn('Notification non envoyée:', err.message); } });
+  }
 }
 
 function logPieceEvent(pieceId, user, eventType, title, details = '') {
@@ -896,6 +901,15 @@ function createSchema() {
       key TEXT PRIMARY KEY,
       lastValue INTEGER NOT NULL DEFAULT 0
     );
+
+    CREATE TABLE IF NOT EXISTS web_push_keys (
+      id INTEGER PRIMARY KEY CHECK(id = 1), publicKey TEXT NOT NULL, privateKey TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS web_push_subscriptions (
+      endpoint TEXT PRIMARY KEY, userId TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      p256dh TEXT NOT NULL, auth TEXT NOT NULL, createdAt INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_push_user ON web_push_subscriptions(userId);
 
     CREATE TABLE IF NOT EXISTS audit_logs (
       id TEXT PRIMARY KEY,
