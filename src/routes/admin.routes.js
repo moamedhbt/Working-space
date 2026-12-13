@@ -30,6 +30,7 @@ const { testAiConnection, listAvailableModels } = require('../services/planAnaly
 const { auth, requireRole } = require('../middleware/auth');
 const {day:usageDay}=require('../services/aiUsage');
 const {calculateTrs}=require('../services/trs');
+const {createFullBackup}=require('../services/fullBackup');
 
 const router = express.Router();
 const ALLOWED_ROLES = ['directeur', 'chef', 'be', 'operateur', 'tv'];
@@ -360,6 +361,17 @@ router.post('/pannes/:id/resolve', auth, requireRole('directeur', 'chef'), (req,
     logPieceEvent(panne.pieceId, req.user, 'panne_resolue', 'Panne machine résolue', `Durée d'arrêt : ${dureeArretMin} min`);
   }
   res.json({ ok: true, dureeArretMin });
+});
+
+// Explicitly downloaded, unencrypted snapshot. No claim of off-site storage.
+router.get('/admin/download-full-backup',auth,requireRole('directeur'),async(req,res)=>{
+ try {
+  const {buffer,manifest}=await createFullBackup();
+  logAudit(req.user,'EXPORT SAUVEGARDE COMPLÈTE',`${manifest.files.length} fichiers · ${manifest.createdAt}`);
+  res.set('Cache-Control','no-store');res.set('Content-Type','application/zip');res.set('X-Backup-Missing-Count',String(manifest.missingReferencedUploads.length));
+  res.set('Content-Disposition',`attachment; filename="atelier-sauvegarde-${manifest.createdAt.slice(0,10)}.zip"`);
+  res.send(buffer);
+ }catch(err){res.status(500).json({error:err.message||'Échec de la sauvegarde.'})}
 });
 
 router.post('/admin/backup', auth, requireRole('directeur'), async (req, res) => {

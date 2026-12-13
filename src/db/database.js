@@ -3,9 +3,11 @@ const path = require('path');
 const crypto = require('crypto');
 const Database = require('better-sqlite3');
 
-const DB_FILE = process.env.DB_FILE || path.join(__dirname, '../../atelier.db');
-const BACKUP_DIR = process.env.BACKUP_DIR || path.join(__dirname, '../../backups');
-const UPLOADS_DIR = process.env.UPLOADS_DIR || path.join(__dirname, '../../uploads');
+// Optional single persistent mount; explicit paths always take precedence.
+const DATA_DIR = process.env.DATA_DIR ? path.resolve(process.env.DATA_DIR) : null;
+const DB_FILE = process.env.DB_FILE || (DATA_DIR ? path.join(DATA_DIR, 'atelier.db') : path.join(__dirname, '../../atelier.db'));
+const BACKUP_DIR = process.env.BACKUP_DIR || (DATA_DIR ? path.join(DATA_DIR, 'backups') : path.join(__dirname, '../../backups'));
+const UPLOADS_DIR = process.env.UPLOADS_DIR || (DATA_DIR ? path.join(DATA_DIR, 'uploads') : path.join(__dirname, '../../uploads'));
 let db;
 
 function hashPassword(password, salt = crypto.randomBytes(16).toString('hex')) {
@@ -469,12 +471,17 @@ async function restoreDBFromBuffer(buffer) {
     if (!tables.includes('users') || !tables.includes('pieces')) {
       throw new Error('Base SQLite incompatible (tables users/pieces manquantes)');
     }
+    const check=testDb.pragma('integrity_check');
+    if(!Array.isArray(check)||check.length!==1||check[0].integrity_check!=='ok')throw new Error('Base SQLite endommagée : restauration refusée.');
   } finally {
     if (testDb) testDb.close();
   }
 
-  // Backup current DB before swapping
-  try { await backupDB('pre_restore'); } catch {}
+  // Never overwrite the current DB if its safety snapshot could not be created.
+  try { await backupDB('pre_restore'); } catch (err) {
+    try { fs.unlinkSync(tmpPath); } catch {}
+    throw new Error('Sauvegarde de sécurité impossible : restauration annulée.');
+  }
 
   if (db) {
     db.close();
@@ -1280,6 +1287,7 @@ function seedInitialData() {
 }
 
 async function initDB() {
+  fs.mkdirSync(path.dirname(DB_FILE), {recursive:true});
   db = new Database(DB_FILE);
   db.pragma('journal_mode = WAL');
   db.pragma('foreign_keys = ON');

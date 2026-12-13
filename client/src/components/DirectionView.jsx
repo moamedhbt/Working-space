@@ -42,6 +42,7 @@ export default function DirectionView({ state, user, reload, activePanel = 'over
   const [showNewModal, setShowNewModal] = useState(false);
   const [timelinePiece, setTimelinePiece] = useState(null);
   const [exportingHistory, setExportingHistory] = useState(false);
+  const [backupNotice, setBackupNotice] = useState('');
   const [newPieceForm, setNewPieceForm] = useState({
     nom: '',
     client: '',
@@ -485,6 +486,18 @@ export default function DirectionView({ state, user, reload, activePanel = 'over
     }
   }
 
+  async function downloadFullBackup() {
+    setExportingHistory(true);setBackupNotice('');
+    try {
+      const response=await fetch('/api/admin/download-full-backup',{headers:{Authorization:`Bearer ${getAuthToken()}`}});
+      if(!response.ok){let e;try{e=await response.json()}catch{}throw new Error(e?.error||'Échec de la sauvegarde complète.');}
+      const missing=Number(response.headers.get('X-Backup-Missing-Count')||0);
+      const url=URL.createObjectURL(await response.blob());const a=document.createElement('a');a.href=url;a.download=`atelier-sauvegarde-${new Date().toISOString().slice(0,10)}.zip`;a.click();setTimeout(()=>URL.revokeObjectURL(url),30000);
+      const notice=missing ? `Attention : ${missing} fichier(s) référencé(s) manquent déjà. Consultez missingReferencedUploads dans manifest.json. L’archive ne permet pas de les récupérer.` : 'Archive téléchargée. Vérifiez sa conservation hors du serveur ; elle n’est pas chiffrée et ne prouve pas qu’une restauration complète fonctionne.';
+      setBackupNotice(notice);showToast(missing ? 'Attention : des fichiers référencés manquent.' : 'Sauvegarde téléchargée.', missing ? 'err' : 'ok');
+    }catch(e){showToast(e.message,'err')}finally{setExportingHistory(false)}
+  }
+
   async function downloadFullHistoryZip() {
     setExportingHistory(true);
     try {
@@ -515,12 +528,14 @@ export default function DirectionView({ state, user, reload, activePanel = 'over
       const auRows = (data.auditLogs || []).map(l => [l.createdAt, l.user, l.role, l.action, l.details]);
       zip.file('journal_audit.csv', '\uFEFF' + [auHeaders, ...auRows].map(r => r.map(v => `"${String(v ?? '').replace(/"/g, '""')}"`).join(';')).join('\n'));
 
-      // Include hot SQLite DB snapshot too!
+      // The history export can be useful without a database snapshot; disclose that explicitly.
+      let includesDb = false;
       try {
         const token = getAuthToken();
         const dbResp = await fetch('/api/admin/download-db', { headers: { Authorization: `Bearer ${token}` } });
         if (dbResp.ok) {
           zip.file(`atelier_${stamp}.db`, await dbResp.blob());
+          includesDb = true;
         }
       } catch {}
 
@@ -528,7 +543,7 @@ export default function DirectionView({ state, user, reload, activePanel = 'over
       a.href = URL.createObjectURL(await zip.generateAsync({ type: 'blob' }));
       a.download = `Atelier_Historique_Complet_${stamp}.zip`;
       a.click();
-      showToast('Archive complète (.ZIP + base .db + CSV + JSON) téléchargée !');
+      showToast(includesDb ? 'Historique téléchargé avec copie de la base. Les fichiers téléversés ne sont pas inclus.' : 'Historique téléchargé sans base ni fichiers : ce n’est pas une sauvegarde complète.', includesDb ? 'ok' : 'err');
     } catch (e) {
       showToast(e.message, 'err');
     } finally {
@@ -539,7 +554,7 @@ export default function DirectionView({ state, user, reload, activePanel = 'over
   async function handleRestoreDb(e) {
     const file = e.target.files?.[0];
     if (!file) return;
-    if (!window.confirm(`Restaurer la base de données depuis "${file.name}" ? (Une sauvegarde de sécurité sera faite avant.)`)) {
+    if (!window.confirm(`Restaurer la base de données depuis "${file.name}" ? (La base actuelle sera remplacée ; la copie de sécurité créée sur ce serveur peut disparaître. Les fichiers ne seront pas restaurés.)`)) {
       e.target.value = '';
       return;
     }
@@ -773,7 +788,7 @@ export default function DirectionView({ state, user, reload, activePanel = 'over
                 onClick={downloadFullHistoryZip}
                 disabled={exportingHistory}
                 className="px-3 py-1.5 rounded-[6px] bg-[#111821] border border-[#1E2A38] hover:border-[#22D3EE] text-xs font-medium text-[#22D3EE] flex items-center gap-1.5 cursor-pointer"
-                title="Télécharger toute la base + CSV + JSON en .ZIP"
+                title="Exporter les tableaux historiques (ne comprend pas les fichiers téléversés)"
               >
                 <Archive className="w-3.5 h-3.5" /> {exportingHistory ? 'Export...' : 'Historique .ZIP'}
               </button>
@@ -1579,18 +1594,19 @@ export default function DirectionView({ state, user, reload, activePanel = 'over
 
             {/* FULL HISTORY DOWNLOAD & RESTORE PANEL */}
             <div className="p-3 rounded-[6px] bg-[#0B0F14] border border-[#22D3EE]/30 space-y-2 text-xs">
-              <div className="font-semibold text-[#22D3EE]">Télécharger & Restaurer tout votre historique</div>
+              <div className="font-semibold text-[#22D3EE]">Sauvegarde et restauration</div>
               <p className="text-[11px] text-slate-400">
-                Téléchargez l'archive complète (.ZIP : base SQLite + OFs + arrêts + audit CSV/JSON) sur votre PC ou téléphone. Si Render redémarre, restaurez votre fichier <code className="text-slate-200">.db</code> en 1 clic.
+                Téléchargez la base et les fichiers présents. Certains fichiers déjà manquants peuvent être signalés dans le manifeste ; la capture n’est pas atomique. Archive non chiffrée : conservez-la dans un endroit sûr. La restauration intégrée accepte actuellement uniquement la base .db ; les fichiers ne sont pas restaurés automatiquement.
               </p>
+              {backupNotice && <div role="status" className="rounded border border-amber-500/40 bg-amber-500/10 p-2 text-amber-200">{backupNotice}</div>}
               <div className="flex flex-wrap gap-2 pt-1">
                 <button
                   type="button"
                   disabled={exportingHistory}
-                  onClick={downloadFullHistoryZip}
+                  onClick={downloadFullBackup}
                   className="px-3 py-1.5 rounded-[6px] bg-[#22D3EE] text-[#0B0F14] font-semibold flex items-center gap-1.5 cursor-pointer"
                 >
-                  <Archive className="w-3.5 h-3.5" /> {exportingHistory ? 'Préparation...' : 'Archive Complète (.ZIP)'}
+                  <Archive className="w-3.5 h-3.5" /> {exportingHistory ? 'Préparation...' : 'Base + fichiers (.ZIP)'}
                 </button>
                 <button
                   type="button"
