@@ -43,6 +43,7 @@ export default function DirectionView({ state, user, reload, activePanel = 'over
   const [timelinePiece, setTimelinePiece] = useState(null);
   const [exportingHistory, setExportingHistory] = useState(false);
   const [backupNotice, setBackupNotice] = useState('');
+  const [githubBackupStatus, setGithubBackupStatus] = useState(null);
   const [newPieceForm, setNewPieceForm] = useState({
     nom: '',
     client: '',
@@ -93,6 +94,14 @@ export default function DirectionView({ state, user, reload, activePanel = 'over
       loadAiSettings();
     }
   }, [activePanel, user?.role]);
+
+  useEffect(() => {
+    if (activePanel !== 'admin' || user?.role !== 'directeur') return;
+    let active=true;
+    async function update(){try{const value=await api('/api/admin/github-backup/status');if(active)setGithubBackupStatus(value)}catch{if(active)setGithubBackupStatus(null)}}
+    update();const timer=setInterval(update,5000);return()=>{active=false;clearInterval(timer)};
+  },[activePanel,user?.role]);
+  async function runGithubBackup(){try{await api('/api/admin/github-backup/run','POST');setGithubBackupStatus(await api('/api/admin/github-backup/status'))}catch(e){setBackupNotice(e.message||'Impossible de demander la sauvegarde.')}}
 
   function resetAiForm() {
     setEditingProfileId(null);
@@ -1598,7 +1607,13 @@ export default function DirectionView({ state, user, reload, activePanel = 'over
               <p className="text-[11px] text-slate-400">
                 Téléchargez la base et les fichiers présents. Certains fichiers déjà manquants peuvent être signalés dans le manifeste ; la capture n’est pas atomique. Archive non chiffrée : conservez-la dans un endroit sûr. La restauration intégrée accepte actuellement uniquement la base .db ; les fichiers ne sont pas restaurés automatiquement.
               </p>
-              <div className="rounded border border-slate-600 bg-slate-900/50 p-2 text-slate-300">Sauvegarde automatique hors serveur : état non disponible ici. Un outil externe chiffré est prêt, mais son activation et ses résultats doivent être vérifiés sur la machine qui l’exécute.</div>
+              <div className="rounded border border-slate-600 bg-slate-900/50 p-2 text-slate-300 space-y-1" role="status">
+                <div className="font-semibold">Copie GitHub chiffrée : {!githubBackupStatus ? 'état indisponible' : !githubBackupStatus.enabled ? 'non activée' : githubBackupStatus.lastError ? 'échec — nouvelle tentative prévue' : githubBackupStatus.running ? 'en cours' : githubBackupStatus.pending ? 'en attente' : githubBackupStatus.lastSuccess ? 'dernier envoi réussi' : 'aucun envoi confirmé sur cette instance'}</div>
+                {githubBackupStatus?.lastSuccess && <div>Dernier envoi confirmé sur cette instance : {new Date(githubBackupStatus.lastSuccess).toLocaleString('fr-FR')}</div>}
+                {githubBackupStatus?.lastError && <div className="text-amber-300">{githubBackupStatus.lastError}</div>}
+                <div>Envoi asynchrone, capture non atomique ; des changements récents peuvent être perdus. L’état redémarre avec le serveur. Aucune restauration automatique.</div>
+                {githubBackupStatus?.enabled && <button type="button" onClick={runGithubBackup} className="text-cyan-300 underline">Demander une copie maintenant</button>}
+              </div>
               {backupNotice && <div role="status" className="rounded border border-amber-500/40 bg-amber-500/10 p-2 text-amber-200">{backupNotice}</div>}
               <div className="flex flex-wrap gap-2 pt-1">
                 <button

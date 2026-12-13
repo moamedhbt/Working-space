@@ -7,6 +7,7 @@ const authRoutes = require('./routes/auth.routes');
 const piecesRoutes = require('./routes/pieces.routes');
 const planningRoutes = require('./routes/planning.routes');
 const adminRoutes = require('./routes/admin.routes');
+const {manager:githubBackup}=require('./services/githubAutoBackup');
 
 const PORT = process.env.PORT || 3000;
 const app = express();
@@ -66,6 +67,13 @@ app.use(express.static(DIST_DIR, {
   }
 }));
 
+// Best effort after API mutations; responses are not held until upload succeeds.
+app.use('/api',(req,res,next)=>{
+ if(['POST','PUT','PATCH','DELETE'].includes(req.method)&&!req.path.startsWith('/login')&&!req.path.startsWith('/admin/github-backup')){
+  res.once('finish',()=>{if(res.statusCode>=200&&res.statusCode<400)githubBackup.changed()});
+ }
+ next();
+});
 app.use('/api', authRoutes);
 app.use('/api', piecesRoutes);
 app.use('/api', planningRoutes);

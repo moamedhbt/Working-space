@@ -2,7 +2,7 @@ FROM node:20-bookworm-slim
 
 # Native build tools for better-sqlite3 fallback
 RUN apt-get update \
-  && apt-get install -y --no-install-recommends python3 make g++ \
+  && apt-get install -y --no-install-recommends python3 make g++ git ca-certificates \
   && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app

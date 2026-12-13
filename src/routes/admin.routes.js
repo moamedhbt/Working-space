@@ -31,8 +31,12 @@ const { auth, requireRole } = require('../middleware/auth');
 const {day:usageDay}=require('../services/aiUsage');
 const {calculateTrs}=require('../services/trs');
 const {createFullBackup}=require('../services/fullBackup');
+const {manager:githubBackup}=require('../services/githubAutoBackup');
 
 const router = express.Router();
+router.get('/admin/github-backup/status',auth,requireRole('directeur'),(req,res)=>res.json(githubBackup.state()));
+router.post('/admin/github-backup/run',auth,requireRole('directeur'),(req,res)=>{if(!githubBackup.state().enabled)return res.status(409).json({error:'Sauvegarde GitHub non activée sur le serveur.'});githubBackup.changed();res.status(202).json(githubBackup.state())});
+
 const ALLOWED_ROLES = ['directeur', 'chef', 'be', 'operateur', 'tv'];
 
 router.get('/trs/records',auth,requireRole('directeur','chef'),(req,res)=>{
