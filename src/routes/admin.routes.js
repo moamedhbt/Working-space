@@ -37,17 +37,19 @@ const ALLOWED_ROLES = ['directeur', 'chef', 'be', 'operateur', 'tv'];
 router.get('/trs/records',auth,requireRole('directeur','chef'),(req,res)=>{
  const day=String(req.query.day||usageDay());
  if(!/^\d{4}-\d{2}-\d{2}$/.test(day)||Number.isNaN(Date.parse(`${day}T00:00:00Z`))||new Date(`${day}T00:00:00Z`).toISOString().slice(0,10)!==day)return res.status(400).json({error:'Date invalide.'});
- const records=queryAll('SELECT r.*,m.nom FROM trs_records r JOIN machines m ON m.id=r.machineId WHERE r.day=? ORDER BY m.nom',[day]).map(r=>({...r,result:calculateTrs(r)}));
+ const records=queryAll('SELECT r.*,m.nom,b.batchesJson FROM trs_records r JOIN machines m ON m.id=r.machineId LEFT JOIN trs_record_batches b ON b.machineId=r.machineId AND b.day=r.day WHERE r.day=? ORDER BY m.nom',[day]).map(r=>{let batches;try{batches=JSON.parse(r.batchesJson)}catch{};const {batchesJson,...safe}=r;return {...safe,batches:batches||[{idealMinutes:r.idealMinutes,good:r.good,reject:r.reject}],result:calculateTrs({...r,batches})}});
  res.json({day,records});
 });
 router.put('/trs/records/:machineId',auth,requireRole('directeur','chef'),(req,res)=>{
- const {day,plannedMinutes,stopMinutes,idealMinutes,good,reject}=req.body||{};
+ const {day,plannedMinutes,stopMinutes}=req.body||{};
+ const batches=Array.isArray(req.body?.batches)?req.body.batches:[{idealMinutes:req.body?.idealMinutes,good:req.body?.good,reject:req.body?.reject}];
+ const first=batches[0]||{};const {idealMinutes,good,reject}=first;
  if(typeof day!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(day)||Number.isNaN(Date.parse(`${day}T00:00:00Z`))||new Date(`${day}T00:00:00Z`).toISOString().slice(0,10)!==day)return res.status(400).json({error:'Date invalide.'});
  if(!queryOne('SELECT id FROM machines WHERE id=? AND actif=1',[req.params.machineId]))return res.status(404).json({error:'Machine active introuvable.'});
- if(![plannedMinutes,stopMinutes,idealMinutes,good,reject].every(v=>typeof v==='number'&&Number.isFinite(v))||plannedMinutes>1440||idealMinutes>1440)return res.status(400).json({error:'Valeurs numériques invalides.'});
- const result=calculateTrs({plannedMinutes,stopMinutes,idealMinutes,good,reject});if(!result.available)return res.status(400).json({error:result.reason});
- runSql(`INSERT INTO trs_records(machineId,day,plannedMinutes,stopMinutes,idealMinutes,good,reject,updatedBy,updatedAtMs) VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(machineId,day) DO UPDATE SET plannedMinutes=excluded.plannedMinutes,stopMinutes=excluded.stopMinutes,idealMinutes=excluded.idealMinutes,good=excluded.good,reject=excluded.reject,updatedBy=excluded.updatedBy,updatedAtMs=excluded.updatedAtMs`,[req.params.machineId,day,plannedMinutes,stopMinutes,idealMinutes,good,reject,req.user.id,Date.now()]);
- logAudit(req.user,'TRS SAISI',`${req.params.machineId} · ${day}`);res.json({ok:true,result});
+ if(![plannedMinutes,stopMinutes].every(v=>typeof v==='number'&&Number.isFinite(v))||!batches.every(b=>[b.idealMinutes,b.good,b.reject].every(v=>typeof v==='number'&&Number.isFinite(v)))||plannedMinutes>1440)return res.status(400).json({error:'Valeurs numériques invalides.'});
+ const result=calculateTrs({plannedMinutes,stopMinutes,batches});if(!result.available)return res.status(400).json({error:result.reason});
+ transaction(()=>{runSql(`INSERT INTO trs_records(machineId,day,plannedMinutes,stopMinutes,idealMinutes,good,reject,updatedBy,updatedAtMs) VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(machineId,day) DO UPDATE SET plannedMinutes=excluded.plannedMinutes,stopMinutes=excluded.stopMinutes,idealMinutes=excluded.idealMinutes,good=excluded.good,reject=excluded.reject,updatedBy=excluded.updatedBy,updatedAtMs=excluded.updatedAtMs`,[req.params.machineId,day,plannedMinutes,stopMinutes,idealMinutes,good,reject,req.user.id,Date.now()]);runSql('INSERT OR REPLACE INTO trs_record_batches(machineId,day,batchesJson) VALUES(?,?,?)',[req.params.machineId,day,JSON.stringify(batches.map(b=>({idealMinutes:b.idealMinutes,good:b.good,reject:b.reject,reference:String(b.reference||'').slice(0,100)})))]);
+ logAudit(req.user,'TRS SAISI',`${req.params.machineId} · ${day}`)});res.json({ok:true,result});
 });
 
 router.get('/settings', auth, (req, res) => {

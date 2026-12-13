@@ -13,6 +13,10 @@ try {for(let i=0;i<60;i++){try{if((await fetch(base+'/api/tv')).ok)break;}catch{
  assert.equal((await req('/api/trs/records/m1','PUT',trs,d)).data.result.trs,75);
  assert.equal((await req('/api/trs/records?day=2030-01-02','GET',null,d)).data.records[0].result.trs,75);
  assert.equal((await req('/api/trs/records?day=2030-02-30','GET',null,d)).status,400);
+
+ const mixTrs={day:'2030-01-02',plannedMinutes:100,stopMinutes:20,batches:[{reference:'A',idealMinutes:1,good:30,reject:10},{reference:'B',idealMinutes:2,good:10,reject:10}]};
+ assert.equal((await req('/api/trs/records/m1','PUT',mixTrs,d)).data.result.trs,50);
+ const mixStored=(await req('/api/trs/records?day=2030-01-02','GET',null,d)).data.records[0];assert.equal(mixStored.batches.length,2);assert.equal(mixStored.result.quality,62.5);
  console.log('✅ TRS API : droits, calcul et saisies incohérentes');
 
  assert.equal((await req('/api/tv/board')).status,401);
@@ -155,6 +159,30 @@ try {for(let i=0;i<60;i++){try{if((await fetch(base+'/api/tv')).ok)break;}catch{
    mockAnswer={answer:'Une idée',action:'reassign',operationId:'inexistant',machineId:'m1'};
    const invalidAi=await req('/api/direction/assistant','POST',{question:'Prépare une réaffectation'},d);assert.equal(invalidAi.status,200);assert(!invalidAi.data.proposal);assert(invalidAi.data.actionError);
    console.log('✅ Assistant Direction : brouillon contrôlé, IDs vérifiés, aucune publication');
+
+   mockAnswer={answer:'Voici la consigne.',action:'instruction',operationId:moving,instructionText:'Contrôler le diamètre.'};
+   const beforeInstruction=db.prepare('SELECT consigneChef FROM operations WHERE id=?').get(moving).consigneChef;
+   const aiInstruction=await req('/api/direction/assistant','POST',{question:'Prépare cette consigne'},d);assert.equal(aiInstruction.status,200);assert(aiInstruction.data.instruction);
+   assert.equal(db.prepare('SELECT consigneChef FROM operations WHERE id=?').get(moving).consigneChef,beforeInstruction);
+   assert.equal((await req('/api/direction/confirm-instruction','POST',aiInstruction.data.instruction,u)).status,403);
+   assert.equal((await req('/api/direction/confirm-instruction','POST',{...aiInstruction.data.instruction,text:'texte modifié'},d)).status,409);
+   assert.equal((await req('/api/direction/confirm-instruction','POST',aiInstruction.data.instruction,d)).status,200);
+   assert.equal(db.prepare('SELECT consigneChef FROM operations WHERE id=?').get(moving).consigneChef,'Contrôler le diamètre.');
+   assert.equal((await req('/api/direction/confirm-instruction','POST',aiInstruction.data.instruction,d)).status,409);
+   console.log('✅ Consigne IA : aperçu, droits, texte exact, confirmation et anti-rejeu');
+
+   const purchasePiece=await req('/api/pieces','POST',{nom:'Matière test',chuteDispo:false,machineId:'m1',operateurId:'u4'},d);assert.equal(purchasePiece.status,201);
+   mockAnswer={answer:'Voici la validation matière.',action:'confirm_purchase',pieceId:purchasePiece.data.id};
+   const aiPurchase=await req('/api/direction/assistant','POST',{question:'Prépare la validation matière'},d);assert(aiPurchase.data.purchase);
+   assert.equal(db.prepare('SELECT achatFait FROM pieces WHERE id=?').get(purchasePiece.data.id).achatFait,0);
+   assert.equal((await req('/api/direction/confirm-purchase','POST',aiPurchase.data.purchase,u)).status,403);
+   assert.equal((await req('/api/direction/confirm-purchase','POST',aiPurchase.data.purchase,d)).status,200);
+   assert.equal(db.prepare('SELECT achatFait FROM pieces WHERE id=?').get(purchasePiece.data.id).achatFait,1);
+   assert.equal((await req('/api/direction/confirm-purchase','POST',aiPurchase.data.purchase,d)).status,409);
+   db.prepare('DELETE FROM pieces WHERE id=?').run(purchasePiece.data.id);
+   console.log('✅ Achat matière IA : aperçu, droits et confirmation unique');
+
+
 
 
    const chef=(await req('/api/login','POST',{username:'chef',password:'1234'})).data.token;assert(chef);

@@ -818,6 +818,11 @@ function createSchema() {
       updatedBy TEXT NOT NULL, updatedAtMs INTEGER NOT NULL, PRIMARY KEY(machineId,day)
     );
 
+    CREATE TABLE IF NOT EXISTS trs_record_batches (
+      machineId TEXT NOT NULL, day TEXT NOT NULL, batchesJson TEXT NOT NULL,
+      PRIMARY KEY(machineId,day), FOREIGN KEY(machineId,day) REFERENCES trs_records(machineId,day) ON DELETE CASCADE
+    );
+
     CREATE TABLE IF NOT EXISTS atelier_settings (
       key TEXT PRIMARY KEY,
       value TEXT

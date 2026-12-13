@@ -54,6 +54,7 @@ export default function App() {
   const [state, setState] = useState({ users: [], machines: [], pieces: [], pannes: [], auditLogs: [] });
   const [tab, setTab] = useState('overview');
   const [directionProposal, setDirectionProposal] = useState(null);
+  const [directionMessages, setDirectionMessages] = useState([]);
   const [collapsed, setCollapsed] = useState(false);
   const [search, setSearch] = useState('');
   const [clock, setClock] = useState(new Date().toLocaleTimeString('fr-FR'));
@@ -133,6 +134,7 @@ export default function App() {
 
   function handleLogin(u) {
     setDirectionProposal(null);
+    setDirectionMessages([]);
     setUser(u);
     setTab(defaultTabForRole(u.role));
   }
@@ -239,7 +241,7 @@ export default function App() {
 
         <div className="p-2.5 border-t border-[#1E2A38]">
           <button
-            onClick={() => { clearAuthToken(); setDirectionProposal(null); setUser(null); }}
+            onClick={() => { clearAuthToken(); setDirectionProposal(null); setDirectionMessages([]); setUser(null); }}
             className="w-full px-2.5 py-2 rounded-[6px] text-xs text-slate-400 hover:text-white hover:bg-[#111821] flex items-center gap-2.5 cursor-pointer"
           >
             <LogOut className="w-4 h-4 shrink-0" />
@@ -279,7 +281,7 @@ export default function App() {
               {user.nom}
             </span>
             <button
-              onClick={() => { clearAuthToken(); setDirectionProposal(null); setUser(null); }}
+              onClick={() => { clearAuthToken(); setDirectionProposal(null); setDirectionMessages([]); setUser(null); }}
               className="md:hidden p-1.5 rounded-[6px] border border-[#1E2A38] text-slate-400 hover:text-white"
               title="Déconnexion"
             >
@@ -301,7 +303,7 @@ export default function App() {
           )}
           <ViewErrorBoundary key={tab}>
             {['overview', 'pilotage', 'planning', 'simulator', 'dossiers', 'admin', 'tokens'].includes(tab) && (
-              <DirectionView state={state} user={user} reload={reload} activePanel={tab} search={search} onOpenPlanning={() => setTab('planning')} directionProposal={directionProposal} onDirectionProposal={proposal=>{setDirectionProposal(proposal);setTab('planning')}} onOpenTokens={() => setTab('tokens')} onOpenChef={() => setTab('chef')} />
+              <DirectionView state={state} user={user} reload={reload} activePanel={tab} search={search} onOpenPlanning={() => setTab('planning')} directionProposal={directionProposal} directionMessages={directionMessages} setDirectionMessages={setDirectionMessages} onDirectionProposal={proposal=>{setDirectionProposal(proposal);setTab('planning')}} onOpenTokens={() => setTab('tokens')} onOpenChef={() => setTab('chef')} />
             )}
             {tab === 'chef' && <ChefView state={state} user={user} reload={reload} search={search} />}
             {tab === 'be' && <BeView state={state} user={user} reload={reload} />}
