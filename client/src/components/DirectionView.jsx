@@ -1,4 +1,5 @@
 import AiUsagePanel from './AiUsagePanel';
+import TrsRecords from './TrsRecords';
 import React, { useState, useEffect } from 'react';
 import {
   Bot, CheckCircle, Plus, FolderCheck, UserPlus, ShoppingCart,
@@ -917,6 +918,7 @@ export default function DirectionView({ state, user, reload, activePanel = 'over
 
           <DirectionAssistant reload={reload} state={state} onOpenPiece={setTimelinePiece} onOpenPlanning={onOpenPlanning} onShowProposal={onDirectionProposal} />
           <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-100">Les totaux mélangent les données enregistrées sur toutes les périodes. La charge compare les opérations ouvertes à une capacité journalière ; ce n’est pas une charge du jour. Les écarts prévu/réel ne mesurent pas à eux seuls la performance d’une personne.</div>
+          <TrsRecords machines={state.machines} />
           {/* 5 TRS & SETUP KPIS */}
           <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
             {[

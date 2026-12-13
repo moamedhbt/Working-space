@@ -811,6 +811,13 @@ function createSchema() {
     CREATE TABLE IF NOT EXISTS ai_user_limits (userId TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, dailyLimit INTEGER NOT NULL DEFAULT 0);
     CREATE TABLE IF NOT EXISTS ai_daily_usage (userId TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, day TEXT NOT NULL, inputTokens INTEGER NOT NULL DEFAULT 0, outputTokens INTEGER NOT NULL DEFAULT 0, totalTokens INTEGER NOT NULL DEFAULT 0, calls INTEGER NOT NULL DEFAULT 0, unknownCalls INTEGER NOT NULL DEFAULT 0, inflightAt INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(userId,day));
 
+    CREATE TABLE IF NOT EXISTS trs_records (
+      machineId TEXT NOT NULL REFERENCES machines(id) ON DELETE CASCADE,
+      day TEXT NOT NULL, plannedMinutes REAL NOT NULL, stopMinutes REAL NOT NULL,
+      idealMinutes REAL NOT NULL, good INTEGER NOT NULL, reject INTEGER NOT NULL,
+      updatedBy TEXT NOT NULL, updatedAtMs INTEGER NOT NULL, PRIMARY KEY(machineId,day)
+    );
+
     CREATE TABLE IF NOT EXISTS atelier_settings (
       key TEXT PRIMARY KEY,
       value TEXT

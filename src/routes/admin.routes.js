@@ -29,9 +29,26 @@ const {
 const { testAiConnection, listAvailableModels } = require('../services/planAnalyzer');
 const { auth, requireRole } = require('../middleware/auth');
 const {day:usageDay}=require('../services/aiUsage');
+const {calculateTrs}=require('../services/trs');
 
 const router = express.Router();
 const ALLOWED_ROLES = ['directeur', 'chef', 'be', 'operateur', 'tv'];
+
+router.get('/trs/records',auth,requireRole('directeur','chef'),(req,res)=>{
+ const day=String(req.query.day||usageDay());
+ if(!/^\d{4}-\d{2}-\d{2}$/.test(day)||Number.isNaN(Date.parse(`${day}T00:00:00Z`))||new Date(`${day}T00:00:00Z`).toISOString().slice(0,10)!==day)return res.status(400).json({error:'Date invalide.'});
+ const records=queryAll('SELECT r.*,m.nom FROM trs_records r JOIN machines m ON m.id=r.machineId WHERE r.day=? ORDER BY m.nom',[day]).map(r=>({...r,result:calculateTrs(r)}));
+ res.json({day,records});
+});
+router.put('/trs/records/:machineId',auth,requireRole('directeur','chef'),(req,res)=>{
+ const {day,plannedMinutes,stopMinutes,idealMinutes,good,reject}=req.body||{};
+ if(typeof day!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(day)||Number.isNaN(Date.parse(`${day}T00:00:00Z`))||new Date(`${day}T00:00:00Z`).toISOString().slice(0,10)!==day)return res.status(400).json({error:'Date invalide.'});
+ if(!queryOne('SELECT id FROM machines WHERE id=? AND actif=1',[req.params.machineId]))return res.status(404).json({error:'Machine active introuvable.'});
+ if(![plannedMinutes,stopMinutes,idealMinutes,good,reject].every(v=>typeof v==='number'&&Number.isFinite(v))||plannedMinutes>1440||idealMinutes>1440)return res.status(400).json({error:'Valeurs numériques invalides.'});
+ const result=calculateTrs({plannedMinutes,stopMinutes,idealMinutes,good,reject});if(!result.available)return res.status(400).json({error:result.reason});
+ runSql(`INSERT INTO trs_records(machineId,day,plannedMinutes,stopMinutes,idealMinutes,good,reject,updatedBy,updatedAtMs) VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(machineId,day) DO UPDATE SET plannedMinutes=excluded.plannedMinutes,stopMinutes=excluded.stopMinutes,idealMinutes=excluded.idealMinutes,good=excluded.good,reject=excluded.reject,updatedBy=excluded.updatedBy,updatedAtMs=excluded.updatedAtMs`,[req.params.machineId,day,plannedMinutes,stopMinutes,idealMinutes,good,reject,req.user.id,Date.now()]);
+ logAudit(req.user,'TRS SAISI',`${req.params.machineId} · ${day}`);res.json({ok:true,result});
+});
 
 router.get('/settings', auth, (req, res) => {
   res.json(getSettings());
