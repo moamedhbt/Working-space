@@ -4,6 +4,21 @@
   color-scheme: dark;
 }
 
+html,
+body {
+  background-color: #0B0F14;
+  overscroll-behavior: none;
+  overscroll-behavior-y: none;
+}
+
+/* Les panneaux internes se défilent sans faire rebondir toute la page */
+[class*="overflow-y-auto"],
+[class*="overflow-auto"],
+[class*="overflow-y-scroll"],
+[class*="overflow-scroll"] {
+  overscroll-behavior: contain;
+}
+
 input[type="date"],
 input[type="time"] {
   min-width: 0;
