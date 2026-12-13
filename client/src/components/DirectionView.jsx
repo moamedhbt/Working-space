@@ -1598,6 +1598,7 @@ export default function DirectionView({ state, user, reload, activePanel = 'over
               <p className="text-[11px] text-slate-400">
                 Téléchargez la base et les fichiers présents. Certains fichiers déjà manquants peuvent être signalés dans le manifeste ; la capture n’est pas atomique. Archive non chiffrée : conservez-la dans un endroit sûr. La restauration intégrée accepte actuellement uniquement la base .db ; les fichiers ne sont pas restaurés automatiquement.
               </p>
+              <div className="rounded border border-slate-600 bg-slate-900/50 p-2 text-slate-300">Sauvegarde automatique hors serveur : état non disponible ici. Un outil externe chiffré est prêt, mais son activation et ses résultats doivent être vérifiés sur la machine qui l’exécute.</div>
               {backupNotice && <div role="status" className="rounded border border-amber-500/40 bg-amber-500/10 p-2 text-amber-200">{backupNotice}</div>}
               <div className="flex flex-wrap gap-2 pt-1">
                 <button
