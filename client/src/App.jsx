@@ -192,7 +192,7 @@ export default function App() {
   const activeLabel = allItems.find(([id]) => id === tab)?.[1] || "Vue d'ensemble";
 
   return (
-    <div className="min-h-screen bg-cyber-grid text-slate-100 flex flex-col md:flex-row">
+    <div className="app-shell min-h-screen bg-cyber-grid text-slate-100 flex flex-col md:flex-row">
       {/* DESKTOP SIDEBAR */}
       <aside className={`hidden md:flex flex-col shrink-0 bg-[#0B0F14] border-r border-[#1E2A38] transition-all duration-200 ${collapsed ? 'w-16' : 'w-56'}`}>
         <div className="h-12 px-4 border-b border-[#1E2A38] flex items-center justify-between">
@@ -251,9 +251,9 @@ export default function App() {
       </aside>
 
       {/* MAIN COLUMN */}
-      <div className="flex-1 min-w-0 flex flex-col pb-16 md:pb-0">
+      <div className="app-main-column flex-1 min-w-0 flex flex-col pb-16 md:pb-0">
         {/* SLIM HEADER */}
-        <header className="h-12 bg-[#0B0F14]/90 backdrop-blur border-b border-[#1E2A38] px-4 flex items-center justify-between gap-3 sticky top-0 z-40">
+        <header className="app-header h-12 bg-[#0B0F14]/90 backdrop-blur border-b border-[#1E2A38] px-4 flex items-center justify-between gap-3 sticky top-0 z-40">
           <div className="flex items-center gap-3 min-w-0">
             <div className="text-xs text-slate-100 font-medium truncate">
               {activeLabel}
@@ -314,7 +314,7 @@ export default function App() {
       </div>
 
       {/* MOBILE BOTTOM BAR */}
-      <nav className="md:hidden fixed bottom-0 inset-x-0 bg-[#0B0F14] border-t border-[#1E2A38] flex overflow-x-auto px-1 py-1.5 gap-0.5 z-40">
+      <nav className="app-mobile-nav md:hidden fixed bottom-0 inset-x-0 bg-[#0B0F14] border-t border-[#1E2A38] flex overflow-x-auto px-1 py-1.5 gap-0.5 z-40">
         {allItems.map(([id, label, Icon]) => {
           const short = id === 'tv' ? 'TV' : id === 'admin' ? 'Admin' : label.split(' ')[0];
           return (
