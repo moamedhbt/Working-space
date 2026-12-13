@@ -138,7 +138,7 @@ try {for(let i=0;i<60;i++){try{if((await fetch(base+'/api/tv')).ok)break;}catch{
  assert.equal((await req('/api/chef/briefing','POST',{},u)).status,403);assert.equal((await req('/api/chef/briefing','POST',{},d)).status,503);
  let mockAnswer={answer:'Je prépare une proposition.',action:'prioritize',pieceId:id};
  let mockUsage=null,lastPrompt='',mockDelay=0;
- const fake=http.createServer((request,response)=>{let body='';request.on('data',c=>body+=c);request.on('end',()=>{try{lastPrompt=JSON.parse(body).messages?.[0]?.content?.[0]?.text || ''}catch{}setTimeout(()=>{response.writeHead(200,{'Content-Type':'application/json'});response.end(JSON.stringify({choices:[{message:{content:typeof mockAnswer==='string'?mockAnswer:JSON.stringify(mockAnswer)},finish_reason:'stop'}],...(mockUsage?{usage:mockUsage}:{})}));},mockDelay);});});
+ const fake=http.createServer((request,response)=>{let body='';request.on('data',c=>body+=c);request.on('end',()=>{try{lastPrompt=JSON.parse(body).messages?.[0]?.content?.[0]?.text || ''}catch{}setTimeout(()=>{response.writeHead(200,{'Content-Type':'application/json'});response.end(JSON.stringify({choices:[{message:{content:typeof mockAnswer==='function'?JSON.stringify(mockAnswer(lastPrompt)):typeof mockAnswer==='string'?mockAnswer:JSON.stringify(mockAnswer)},finish_reason:'stop'}],...(mockUsage?{usage:mockUsage}:{})}));},mockDelay);});});
  await new Promise(resolve=>fake.listen(0,'127.0.0.1',resolve));
  try {
    const settings=await req('/api/admin/ai-settings','PUT',{provider:'custom',baseUrl:`http://127.0.0.1:${fake.address().port}`,model:'mock'},d);assert.equal(settings.status,200);
@@ -152,6 +152,15 @@ try {for(let i=0;i<60;i++){try{if((await fetch(base+'/api/tv')).ok)break;}catch{
    assert.deepEqual(db.prepare('SELECT id,planningValide FROM pieces ORDER BY id').all(),beforeDirection);
    assert((await req('/api/admin/ai-usage','GET',null,d)).data.users.find(x=>x.id==='u1').totalTokens>=8);
    console.log('✅ Assistant Direction : droits, contexte, lecture seule et comptage IA');
+
+   const historic=await req('/api/pieces','POST',{nom:'Archives broche test',client:'CLIENT-SECRET-ARCHIVE',chuteDispo:true,machineId:'m1',operateurId:'u4'},d);assert.equal(historic.status,201);
+   db.prepare("UPDATE pieces SET statut='Clôturé',archived=1 WHERE id=?").run(historic.data.id);
+   mockAnswer=prompt=>prompt.includes('outil de recherche historique, données')?{answer:'Historique trouvé.',action:'prioritize',pieceId:historic.data.id}:{answer:'Recherche en cours.',action:'search_history',searchText:'broche test',page:0};
+   const searched=await req('/api/direction/assistant','POST',{question:'Cherche dans les archives'},d);
+   assert.equal(searched.status,200);assert.equal(searched.data.answer,'Historique trouvé.');assert.equal(searched.data.toolCoverage.total,1);assert.equal(searched.data.proposal,null);assert(lastPrompt.includes('Archives broche test'));assert(!lastPrompt.includes('CLIENT-SECRET-ARCHIVE'));
+   db.prepare('DELETE FROM pieces WHERE id=?').run(historic.data.id);
+   console.log('✅ Recherche historique IA : données cadrées, sans finance ni action cachée');
+
    mockAnswer={answer:'Je prépare un brouillon.',action:'prioritize',pieceId:id,pieceIds:[id,'faux'],machineIds:['m1','faux']};
    const aiDraft=await req('/api/direction/assistant','POST',{question:`Prépare un brouillon pour ${id}`},d);
    assert.equal(aiDraft.status,200);assert(aiDraft.data.proposal?.id);assert.deepEqual(aiDraft.data.pieceIds,[id]);assert.deepEqual(aiDraft.data.machineIds,['m1']);
@@ -159,6 +168,11 @@ try {for(let i=0;i<60;i++){try{if((await fetch(base+'/api/tv')).ok)break;}catch{
    mockAnswer={answer:'Une idée',action:'reassign',operationId:'inexistant',machineId:'m1'};
    const invalidAi=await req('/api/direction/assistant','POST',{question:'Prépare une réaffectation'},d);assert.equal(invalidAi.status,200);assert(!invalidAi.data.proposal);assert(invalidAi.data.actionError);
    console.log('✅ Assistant Direction : brouillon contrôlé, IDs vérifiés, aucune publication');
+
+   mockAnswer={answer:'Adaptation proposée.',action:'adapt'};const adaptAi=await req('/api/direction/assistant','POST',{question:'Prépare une adaptation'},d);assert(adaptAi.data.proposal?.id);assert.deepEqual(db.prepare('SELECT id,planningValide FROM pieces ORDER BY id').all(),beforeDirection);
+   mockAnswer={answer:'Proposition.',action:'operation_edit',operationId:moving,operateurId:'u4',tempsReglageMin:null,tempsUnitaireMin:1,tempsPrevuMin:60};const incompleteEdit=await req('/api/direction/assistant','POST',{question:'Modifie le temps'},d);assert(!incompleteEdit.data.proposal);assert(incompleteEdit.data.actionError);
+   console.log('✅ Adaptation IA en brouillon et refus des temps manquants');
+
 
    mockAnswer={answer:'Voici la consigne.',action:'instruction',operationId:moving,instructionText:'Contrôler le diamètre.'};
    const beforeInstruction=db.prepare('SELECT consigneChef FROM operations WHERE id=?').get(moving).consigneChef;
@@ -181,6 +195,17 @@ try {for(let i=0;i<60;i++){try{if((await fetch(base+'/api/tv')).ok)break;}catch{
    assert.equal((await req('/api/direction/confirm-purchase','POST',aiPurchase.data.purchase,d)).status,409);
    db.prepare('DELETE FROM pieces WHERE id=?').run(purchasePiece.data.id);
    console.log('✅ Achat matière IA : aperçu, droits et confirmation unique');
+
+   const priorityPiece=await req('/api/pieces','POST',{nom:'Priorité test',chuteDispo:true,machineId:'m1',operateurId:'u4'},d);assert.equal(priorityPiece.status,201);
+   mockAnswer={answer:'Modification prête.',action:'of_priority',pieceId:priorityPiece.data.id,urgence:'Urgent',delai:'2031-01-07'};
+   let priorityPreview=await req('/api/direction/assistant','POST',{question:'Prépare priorité et délai'},d);assert(priorityPreview.data.ofPriority);
+   assert.notEqual(db.prepare('SELECT urgence FROM pieces WHERE id=?').get(priorityPiece.data.id).urgence,'Urgent');
+   assert.equal((await req('/api/direction/confirm-of-priority','POST',priorityPreview.data.ofPriority,u)).status,403);
+   assert.equal((await req('/api/direction/confirm-of-priority','POST',priorityPreview.data.ofPriority,d)).status,200);
+   assert.deepEqual(db.prepare('SELECT urgence,delai,planningValide,chefValide FROM pieces WHERE id=?').get(priorityPiece.data.id),{urgence:'Urgent',delai:'2031-01-07',planningValide:0,chefValide:0});
+   assert.equal((await req('/api/direction/confirm-of-priority','POST',priorityPreview.data.ofPriority,d)).status,409);
+   db.prepare('DELETE FROM pieces WHERE id=?').run(priorityPiece.data.id);console.log('✅ Priorité IA : aperçu, confirmation et invalidation du planning');
+
 
 
 
