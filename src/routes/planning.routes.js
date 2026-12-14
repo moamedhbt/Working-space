@@ -31,10 +31,10 @@ function parseMinutesDiff(debutStr, finStr) {
   return diff > 0 ? diff : 0;
 }
 
+// Legacy health check only. Workshop data is served by the authenticated /tv/board.
 router.get('/tv', (req, res) => {
-  const pieces = getEnrichedPieces("WHERE p.statut NOT IN ('Clôturé','Refusé') AND (p.planningValide = 1 OR EXISTS (SELECT 1 FROM operations o WHERE o.pieceId = p.id AND o.statut IN ('En cours','En pause','Panne machine') AND (o.startedAt > 0 OR o.tempsReelMin > 0)))");
-  const machines = queryAll('SELECT * FROM machines WHERE actif = 1 ORDER BY nom');
-  res.json({ pieces, machines });
+  res.set('Cache-Control', 'no-store');
+  res.json({ ok: true });
 });
 
 // Dedicated, read-only display projection. Never expose drafts, prices or file details.
