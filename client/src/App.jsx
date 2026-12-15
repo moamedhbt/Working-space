@@ -55,7 +55,12 @@ export default function App() {
   const [state, setState] = useState({ users: [], machines: [], pieces: [], pannes: [], auditLogs: [] });
   const [tab, setTab] = useState('overview');
   const [directionProposal, setDirectionProposal] = useState(null);
-  const [directionMessages, setDirectionMessages] = useState([]);
+  const [directionChats, setDirectionChats] = useState([{ id: 'initial', messages: [] }]);
+  const [directionChatId, setDirectionChatId] = useState('initial');
+  const directionMessages = directionChats.find(chat => chat.id === directionChatId)?.messages || [];
+  const setDirectionMessages = update => { const id = directionChatId; setDirectionChats(chats => chats.map(chat => chat.id === id ? { ...chat, messages: typeof update === 'function' ? update(chat.messages) : update } : chat)); };
+  function newDirectionChat() { const id = `${Date.now()}-${Math.random().toString(36).slice(2)}`; setDirectionChats(chats => [...chats, { id, messages: [] }]); setDirectionChatId(id); }
+  function resetDirectionChats() { setDirectionChats([{ id: 'initial', messages: [] }]); setDirectionChatId('initial'); }
   const [collapsed, setCollapsed] = useState(false);
   const [search, setSearch] = useState('');
   const [clock, setClock] = useState(new Date().toLocaleTimeString('fr-FR'));
@@ -135,14 +140,14 @@ export default function App() {
 
   function handleLogin(u) {
     setDirectionProposal(null);
-    setDirectionMessages([]);
+    resetDirectionChats();
     setUser(u);
     setTab(defaultTabForRole(u.role));
   }
 
   async function handleLogout() {
     await Promise.race([removeCurrentPush(),new Promise(resolve=>setTimeout(resolve,2000))]);
-    clearAuthToken();setDirectionProposal(null);setDirectionMessages([]);setUser(null);
+    clearAuthToken();setDirectionProposal(null);resetDirectionChats();setUser(null);
   }
 
   if (authChecking) {
@@ -310,7 +315,7 @@ export default function App() {
           )}
           <ViewErrorBoundary key={tab}>
             {['overview', 'pilotage', 'planning', 'simulator', 'dossiers', 'admin', 'tokens'].includes(tab) && (
-              <DirectionView state={state} user={user} reload={reload} activePanel={tab} search={search} onOpenPlanning={() => setTab('planning')} directionProposal={directionProposal} directionMessages={directionMessages} setDirectionMessages={setDirectionMessages} onDirectionProposal={proposal=>{setDirectionProposal(proposal);setTab('planning')}} onOpenTokens={() => setTab('tokens')} onOpenChef={() => setTab('chef')} />
+              <DirectionView state={state} user={user} reload={reload} activePanel={tab} search={search} onOpenPlanning={() => setTab('planning')} directionProposal={directionProposal} directionMessages={directionMessages} setDirectionMessages={setDirectionMessages} directionChats={directionChats} directionChatId={directionChatId} onSelectDirectionChat={setDirectionChatId} onNewDirectionChat={newDirectionChat} onDirectionProposal={proposal=>{setDirectionProposal(proposal);setTab('planning')}} onOpenTokens={() => setTab('tokens')} onOpenChef={() => setTab('chef')} />
             )}
             {tab === 'chef' && <ChefView state={state} user={user} reload={reload} search={search} />}
             {tab === 'be' && <BeView state={state} user={user} reload={reload} />}

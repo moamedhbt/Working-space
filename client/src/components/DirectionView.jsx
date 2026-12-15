@@ -34,7 +34,7 @@ function nowLinePercent() {
   return Math.max(0, Math.min(100, ((mins - start) / (end - start)) * 100));
 }
 
-export default function DirectionView({ state, user, reload, activePanel = 'overview', search = '', onOpenPlanning, onOpenTokens, onOpenChef, directionProposal, onDirectionProposal, directionMessages, setDirectionMessages }) {
+export default function DirectionView({ state, user, reload, activePanel = 'overview', search = '', onOpenPlanning, onOpenTokens, onOpenChef, directionProposal, onDirectionProposal, directionMessages, setDirectionMessages, directionChats, directionChatId, onSelectDirectionChat, onNewDirectionChat }) {
   const activeMachines = state.machines.filter(m => m.actif);
   const operators = state.users.filter(u => u.role === 'operateur' && u.actif !== 0);
 
@@ -861,7 +861,7 @@ export default function DirectionView({ state, user, reload, activePanel = 'over
             ))}
           </div>
 
-          <DirectionAssistant messages={directionMessages} setMessages={setDirectionMessages} reload={reload} state={state} onOpenPiece={setTimelinePiece} onOpenPlanning={onOpenPlanning} onShowProposal={onDirectionProposal} />
+          <DirectionAssistant chats={directionChats} chatId={directionChatId} onSelectChat={onSelectDirectionChat} onNewChat={onNewDirectionChat} messages={directionMessages} setMessages={setDirectionMessages} reload={reload} state={state} onOpenPiece={setTimelinePiece} onOpenPlanning={onOpenPlanning} onShowProposal={onDirectionProposal} />
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
             <div className="lg:col-span-2 min-w-0"><DirectionMachines onOpenPlanning={onOpenPlanning}/></div>
             <AttentionDirection state={state} onOpenPlanning={onOpenPlanning} onOpenChef={onOpenChef} onOpenPiece={setTimelinePiece}/>
@@ -940,7 +940,7 @@ export default function DirectionView({ state, user, reload, activePanel = 'over
             </div>
           </div>
 
-          <DirectionAssistant messages={directionMessages} setMessages={setDirectionMessages} reload={reload} state={state} onOpenPiece={setTimelinePiece} onOpenPlanning={onOpenPlanning} onShowProposal={onDirectionProposal} />
+          <DirectionAssistant chats={directionChats} chatId={directionChatId} onSelectChat={onSelectDirectionChat} onNewChat={onNewDirectionChat} messages={directionMessages} setMessages={setDirectionMessages} reload={reload} state={state} onOpenPiece={setTimelinePiece} onOpenPlanning={onOpenPlanning} onShowProposal={onDirectionProposal} />
           <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-100">Les totaux mélangent les données enregistrées sur toutes les périodes. La charge compare les opérations ouvertes à une capacité journalière ; ce n’est pas une charge du jour. Les écarts prévu/réel ne mesurent pas à eux seuls la performance d’une personne.</div>
           <TrsRecords machines={state.machines} />
           {/* 5 TRS & SETUP KPIS */}
