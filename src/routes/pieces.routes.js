@@ -24,6 +24,7 @@ const { createProposal } = require('../services/workshopPlanner');
 const { MATERIALS, computeMaterialEstimate } = require('../services/materialEstimate');
 const { analyzePlanDocument, refineCadSpecWithAI } = require('../services/planAnalyzer');
 const { auth, requireRole } = require('../middleware/auth');
+const { resolveLocalUpload } = require('../services/localUploads');
 
 const router = express.Router();
 if (!fs.existsSync(UPLOADS_DIR)) fs.mkdirSync(UPLOADS_DIR, { recursive: true });
@@ -961,8 +962,8 @@ router.get('/be-files/:fileId/text', auth, (req, res) => {
   if (!TEXT_PREVIEW_EXTS.has(ext)) {
     return res.status(400).json({ error: 'Aperçu texte réservé aux programmes CNC / fichiers texte' });
   }
-  const absPath = path.join(__dirname, '../..', f.url.replace(/^\/+/, ''));
-  if (!fs.existsSync(absPath)) return res.status(404).json({ error: 'Fichier physique introuvable' });
+  const absPath = resolveLocalUpload(UPLOADS_DIR, f.url);
+  if (!absPath || !fs.existsSync(absPath)) return res.status(404).json({ error: 'Fichier physique introuvable' });
   const content = fs.readFileSync(absPath, 'utf8').slice(0, 100000);
   res.json({ ok: true, filename: f.filename, revision: f.revision, content });
 });
@@ -988,8 +989,8 @@ router.delete('/be-files/:fileId', auth, requireRole('directeur', 'be'), (req, r
     }
   });
 
-  const absPath = path.join(__dirname, '../..', f.url.replace(/^\/+/, ''));
-  try { if (fs.existsSync(absPath)) fs.unlinkSync(absPath); } catch {}
+  const absPath = resolveLocalUpload(UPLOADS_DIR, f.url);
+  try { if (absPath && fs.existsSync(absPath)) fs.unlinkSync(absPath); } catch (err) { console.warn('Fichier supprimé de la base mais non supprimé du stockage.'); }
 
   logAudit(req.user, 'FICHIER BE SUPPRIMÉ', `${f.pieceId} · ${f.revision} (${f.filename})`);
   res.json({ ok: true });
