@@ -1,3 +1,5 @@
+// Isolated test fixture: demo orders must never be enabled in production.
+process.env.SEED_DEMO_DATA = '1';
 const fs=require('fs'),os=require('os'),path=require('path'),assert=require('assert');const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'atelier-push-test-'));process.env.DATA_DIR=tmp;const db=require('../src/db/database'),webpush=require('web-push'),push=require('../src/services/pushNotifications');
 const pause=()=>new Promise(r=>setTimeout(r,30));
 (async()=>{try{await db.initDB();const keys=push.getKeys();assert.equal(push.getKeys().publicKey,keys.publicKey);const fakeKey=webpush.generateVAPIDKeys().publicKey,auth=Buffer.alloc(16,1).toString('base64url');const targets=['u1','u2','u3','u4','u5','u6'];for(const [i,user] of targets.entries()){const sub={endpoint:`https://fcm.googleapis.com/fcm/send/test${i}`,keys:{p256dh:fakeKey,auth}};const valid=push.validateSubscription(sub);db.runSql('INSERT INTO web_push_subscriptions(endpoint,userId,p256dh,auth,createdAt) VALUES(?,?,?,?,?)',[valid.endpoint,user,valid.p256dh,valid.auth,Date.now()])}

@@ -1,3 +1,5 @@
+// Isolated test fixture: demo orders must never be enabled in production.
+process.env.SEED_DEMO_DATA = '1';
 // Run after `npm run build` and `npx playwright install chromium`.
 const { chromium } = require('playwright');
 const {spawn}=require('child_process'); const fs=require('fs'); const os=require('os'); const path=require('path');

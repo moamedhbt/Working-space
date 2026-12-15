@@ -1,3 +1,5 @@
+// Isolated test fixture: demo orders must never be enabled in production.
+process.env.SEED_DEMO_DATA = '1';
 const assert = require('assert');
 const { spawn } = require('child_process');
 const fs = require('fs');

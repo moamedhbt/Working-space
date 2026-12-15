@@ -1,3 +1,5 @@
+// Isolated test fixture: demo orders must never be enabled in production.
+process.env.SEED_DEMO_DATA = '1';
 const {chromium}=require('playwright');const {spawn}=require('child_process');const fs=require('fs'),os=require('os'),path=require('path');
 const dir=fs.mkdtempSync(path.join(os.tmpdir(),'atelier-tv-')),port=3486,base=`http://127.0.0.1:${port}`;
 (async()=>{const proc=spawn(process.execPath,['src/server.js'],{cwd:path.join(__dirname,'..'),env:{...process.env,PORT:String(port),DB_FILE:path.join(dir,'data.db'),UPLOADS_DIR:path.join(dir,'uploads')},stdio:'ignore'});let browser;

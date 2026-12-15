@@ -1,3 +1,5 @@
+// Isolated test fixture: demo orders must never be enabled in production.
+process.env.SEED_DEMO_DATA = '1';
 const fs = require('fs');
 const path = require('path');
 const os = require('os');

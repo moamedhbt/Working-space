@@ -1227,6 +1227,10 @@ function seedInitialData() {
       );
     }
 
+    // Demo orders are created only for isolated development/test fixtures.
+    // Never delete existing data: this only affects the first initialization.
+    if (process.env.SEED_DEMO_DATA !== '1') return;
+
     const nowStr = new Date().toLocaleString('fr-FR');
     const today = new Date().toISOString().slice(0, 10);
     const tomorrow = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
