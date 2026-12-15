@@ -1,0 +1,23 @@
+const fs=require('fs'),os=require('os'),path=require('path'),assert=require('assert'),{Client}=require('pg');
+const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'atelier-pg-test-'));process.env.DATA_DIR=tmp;process.env.SEED_DEMO_DATA='1';
+const database=require('../src/db/database'),{importLocalCopy}=require('./postgres-import-local-test');
+const url=process.env.PG_LOCAL_TEST_URL;if(!url)throw Error('Une base PostgreSQL locale de test est nécessaire.');
+(async()=>{let client;const schema='atelier_test_'+Date.now();try{
+ await database.initDB();const db=database.getDB();db.prepare('UPDATE pieces SET nom=?,tempsReelMin=? WHERE id=?').run('Pièce fictive épreuve',1234567890123,'OF-2026-0101');db.prepare('INSERT INTO direction_conversations(userId,id,updatedAtMs) VALUES(?,?,?)').run('u1','test-local',1760000000000);db.prepare('INSERT INTO direction_conversation_messages(userId,conversationId,role,text,createdAtMs) VALUES(?,?,?,?,?)').run('u1','test-local','user','Texte fictif',1760000000000);db.prepare("INSERT INTO direction_conversation_messages(userId,conversationId,role,text,createdAtMs) VALUES('u1','test-local','user','supprimé',1)").run();db.prepare("DELETE FROM direction_conversation_messages WHERE text='supprimé'").run();db.close();
+ const filename=path.join(tmp,'atelier.db');await assert.rejects(()=>importLocalCopy({sqlitePath:filename,connectionString:'postgres://test@remote.example/test',schema}),/local/);await assert.rejects(()=>importLocalCopy({sqlitePath:filename,connectionString:url,schema:'public'}),/isolé/);
+ const result=await importLocalCopy({sqlitePath:filename,connectionString:url,schema});assert(result.tables>20);
+ client=new Client({connectionString:url});await client.connect();const quote='"'+schema+'"';
+ // Compare every stored value, not only totals, without printing sensitive content.
+ const source=new (require('better-sqlite3'))(filename,{readonly:true});source.defaultSafeIntegers(true);
+ try {for(const {name} of source.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name").all()){
+  const sqliteQuote='"'+name.replace(/"/g,'""')+'"', cols=source.pragma(`table_xinfo(${sqliteQuote})`).map(c=>c.name);
+  const expected=source.prepare(`SELECT rowid AS __source_rowid,* FROM ${sqliteQuote} ORDER BY rowid`).all();
+  const got=(await client.query(`SELECT * FROM ${quote}."${name.toLowerCase()}" ORDER BY __sqlite_rowid`)).rows;assert.equal(got.length,expected.length);
+  for(let i=0;i<got.length;i++){assert.equal(String(got[i].__sqlite_rowid),String(expected[i].__source_rowid));for(const col of cols){const value=expected[i][col];assert.deepEqual(got[i][col.toLowerCase()],typeof value==='bigint'?String(value):value);}}
+ }} finally {source.close();}
+ const piece=await client.query(`SELECT nom,tempsreelmin,__sqlite_rowid FROM ${quote}.pieces WHERE id=$1`,['OF-2026-0101']);assert.equal(piece.rows[0].nom,'Pièce fictive épreuve');assert.equal(piece.rows[0].tempsreelmin,'1234567890123');assert(piece.rows[0].__sqlite_rowid);
+ const msgs=await client.query(`SELECT seq,text FROM ${quote}.direction_conversation_messages`);assert.equal(msgs.rows[0].text,'Texte fictif');await client.query(`INSERT INTO ${quote}.direction_conversation_messages(userid,conversationid,role,text,createdatms) VALUES('u1','test-local','assistant','autre',1)`);const newSeq=await client.query(`SELECT MAX(seq) AS n FROM ${quote}.direction_conversation_messages`);assert(BigInt(newSeq.rows[0].n)>2n);await assert.rejects(()=>client.query(`INSERT INTO ${quote}.direction_conversation_messages(userid,conversationid,role,text,createdatms) VALUES('u1','absent','user','x',1)`),/foreign key/i);
+ await assert.rejects(()=>importLocalCopy({sqlitePath:filename,connectionString:url,schema}),/existe déjà/);assert.equal((await client.query(`SELECT COUNT(*) AS n FROM ${quote}.users`)).rows[0].n,'6');
+ const otherSchema=schema+'_bad';const bad=new (require('better-sqlite3'))(filename);bad.pragma('foreign_keys=OFF');bad.prepare("INSERT INTO direction_conversation_messages(userId,conversationId,role,text,createdAtMs) VALUES('absent','introuvable','user','x',1)").run();bad.close();await assert.rejects(()=>importLocalCopy({sqlitePath:filename,connectionString:url,schema:otherSchema}),/Références SQLite invalides/);assert.equal((await client.query('SELECT 1 FROM pg_namespace WHERE nspname=$1',[otherSchema])).rowCount,0);
+ console.log(`✅ Import expérimental isolé : ${result.tables} tables, liens, ordre, grands nombres et séquences vérifiés sur PostgreSQL local.`);
+ }finally{if(client){await client.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);await client.end()}fs.rmSync(tmp,{recursive:true,force:true})}})().catch(e=>{console.error(e.message);process.exitCode=1});
