@@ -83,6 +83,11 @@ app.use('/api', piecesRoutes);
 app.use('/api', planningRoutes);
 app.use('/api', adminRoutes);
 
+// Unknown API endpoint -> clean JSON 404 (never fall through to the SPA HTML).
+app.use('/api', (req, res) => {
+  res.status(404).json({ error: `Route API inconnue : ${req.method} ${req.originalUrl}` });
+});
+
 // Global JSON error handler for API routes
 app.use('/api', (err, req, res, next) => {
   console.error('API Error:', err);

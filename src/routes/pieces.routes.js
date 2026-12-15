@@ -24,6 +24,7 @@ const { createProposal } = require('../services/workshopPlanner');
 const { MATERIALS, computeMaterialEstimate } = require('../services/materialEstimate');
 const { analyzePlanDocument, refineCadSpecWithAI } = require('../services/planAnalyzer');
 const { auth, requireRole } = require('../middleware/auth');
+const uploadGuard = require('../services/uploadGuard');
 
 const router = express.Router();
 if (!fs.existsSync(UPLOADS_DIR)) fs.mkdirSync(UPLOADS_DIR, { recursive: true });
@@ -433,18 +434,15 @@ router.post('/pieces', auth, requireRole('directeur', 'chef', 'be'), (req, res) 
       const safeName = path.basename(b.clientFile.filename).replace(/[^a-zA-Z0-9._-]/g, '_');
       const ext = path.extname(safeName).toLowerCase();
       if (ALLOWED_UPLOAD_EXTS.has(ext)) {
-        const dir = path.join(UPLOADS_DIR, id, 'client');
-        if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-        const raw = String(b.clientFile.base64).includes(',') ? String(b.clientFile.base64).split(',')[1] : String(b.clientFile.base64);
-        const buf = Buffer.from(raw, 'base64');
-        const storedName = `${Date.now()}_Client_${safeName}`;
-        fs.writeFileSync(path.join(dir, storedName), buf);
-        const url = `/uploads/${id}/client/${storedName}`;
-        runSql(
-          `INSERT INTO be_files (id, pieceId, categorie, revision, filename, url, sizeBytes, notes, isActive, uploadedById, uploadedBy, createdAt)
-           VALUES (?,?,?,?,?,?,?,?,1,?,?,?)`,
-          [`bef_${Date.now()}_cli`, id, 'client', 'Plan Client', safeName, url, buf.length, 'Fourni à la création', req.user.id, req.user.nom, nowStr]
-        );
+        const saved = uploadGuard.saveUpload({ uploadsDir: UPLOADS_DIR, safeId: id, subFolder: 'client', filename: safeName, base64: b.clientFile.base64, namePrefix: 'Client_' });
+        if (!saved.error) {
+          const url = saved.url;
+          runSql(
+            `INSERT INTO be_files (id, pieceId, categorie, revision, filename, url, sizeBytes, notes, isActive, uploadedById, uploadedBy, createdAt)
+             VALUES (?,?,?,?,?,?,?,?,1,?,?,?)`,
+            [`bef_${Date.now()}_cli`, id, 'client', 'Plan Client', safeName, url, saved.sizeBytes, 'Fourni à la création', req.user.id, req.user.nom, nowStr]
+          );
+        }
       }
     }
 
@@ -475,13 +473,9 @@ router.post('/upload', auth, (req, res) => {
   }
 
   const safeId = String(pieceId).replace(/[^a-zA-Z0-9_-]/g, '');
-  const dir = path.join(UPLOADS_DIR, safeId, 'photos');
-  if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-  const raw = String(base64).includes(',') ? String(base64).split(',')[1] : String(base64);
-  const buf = Buffer.from(raw, 'base64');
-  const stampedName = `${Date.now()}_${safeName}`;
-  fs.writeFileSync(path.join(dir, stampedName), buf);
-  res.json({ ok: true, url: `/uploads/${safeId}/photos/${stampedName}`, sizeBytes: buf.length });
+  const saved = uploadGuard.saveUpload({ uploadsDir: UPLOADS_DIR, safeId, subFolder: 'photos', filename: safeName, base64 });
+  if (saved.error) return res.status(saved.status || 400).json({ error: saved.error });
+  res.json({ ok: true, url: saved.url, sizeBytes: saved.sizeBytes, deduped: saved.deduped });
 });
 
 // --- REAL BE & CLIENT FILES WITH REVISIONS ---
@@ -510,15 +504,13 @@ router.post('/pieces/:id/be-files', auth, requireRole('directeur', 'be', 'chef')
 
   const safeId = String(id).replace(/[^a-zA-Z0-9_-]/g, '');
   const subFolder = categorie === 'client' ? 'client' : 'be';
-  const dir = path.join(UPLOADS_DIR, safeId, subFolder);
-  if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-  const raw = String(base64).includes(',') ? String(base64).split(',')[1] : String(base64);
-  const buf = Buffer.from(raw, 'base64');
   const revision = nextRevisionLabel(id, categorie);
   const revSlug = revision.replace(/\s+/g, '');
-  const storedName = `${Date.now()}_${revSlug}_${safeName}`;
-  fs.writeFileSync(path.join(dir, storedName), buf);
-  const url = `/uploads/${safeId}/${subFolder}/${storedName}`;
+  const saved = uploadGuard.saveUpload({ uploadsDir: UPLOADS_DIR, safeId, subFolder, filename: safeName, base64, namePrefix: `${revSlug}_` });
+  if (saved.error) return res.status(saved.status || 400).json({ error: saved.error });
+  const buf = { length: saved.sizeBytes };
+  const url = saved.url;
+  const storedName = saved.filename;
   const fileId = `bef_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
 
   transaction(() => {
@@ -982,8 +974,12 @@ router.delete('/be-files/:fileId', auth, requireRole('directeur', 'be'), (req, r
     }
   });
 
-  const absPath = path.join(__dirname, '../..', f.url.replace(/^\/+/, ''));
-  try { if (fs.existsSync(absPath)) fs.unlinkSync(absPath); } catch {}
+  // Anti-doublon : ne supprimer le fichier physique que si plus aucune ligne ne le référence.
+  const stillUsed = queryOne('SELECT id FROM be_files WHERE url = ? LIMIT 1', [f.url]);
+  if (!stillUsed) {
+    const absPath = path.join(__dirname, '../..', f.url.replace(/^\/+/, ''));
+    try { if (fs.existsSync(absPath)) fs.unlinkSync(absPath); } catch {}
+  }
 
   logAudit(req.user, 'FICHIER BE SUPPRIMÉ', `${f.pieceId} · ${f.revision} (${f.filename})`);
   res.json({ ok: true });
