@@ -5,6 +5,7 @@ function convertPlaceholders(sql, params = []) {
  let out='',i=0,count=0;
  while(i<sql.length){
   const ch=sql[i],next=sql[i+1];
+  if((ch==='E'||ch==='e')&&next==="'"&&(i===0||!/[-a-zA-Z0-9_$]/.test(sql[i-1])))throw new Error('Chaînes SQL échappées non prises en charge.');
   if(ch==="'"||ch==='"'){
    const quote=ch;out+=ch;i++;let closed=false;
    while(i<sql.length){const c=sql[i++];out+=c;if(c===quote){if(sql[i]===quote){out+=sql[i++];continue}closed=true;break}}
@@ -24,6 +25,7 @@ function convertPlaceholders(sql, params = []) {
    if(/\d/.test(next||''))throw new Error('Ne pas mélanger les paramètres SQLite et PostgreSQL.');
   }
   if(ch==='?'){
+   if(/[|&]/.test(next||''))throw new Error('Opérateur PostgreSQL non pris en charge.');
    if(/\d/.test(next||''))throw new Error('Paramètres SQLite numérotés non pris en charge.');
    count++;out+='$'+count;i++;continue;
   }
