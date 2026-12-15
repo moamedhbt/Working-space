@@ -1,0 +1,12 @@
+import assert from 'node:assert/strict';
+import {explodedOffset} from '../client/src/utils/explodedView.mjs';
+const bbox={min:[-5,-5,-5],max:[5,5,5]};
+const original=new Float32Array([-4,-1,-1,-2,1,1]);
+assert.deepEqual(explodedOffset(original,bbox,0,2,0),[0,0,0]);
+assert(explodedOffset(original,bbox,0,2,100)[0]<0);
+assert(explodedOffset(new Float32Array([2,-1,-1,4,1,1]),bbox,1,2,100)[0]>0);
+assert.deepEqual([...original],[-4,-1,-1,-2,1,1]);
+assert.deepEqual(explodedOffset(original,bbox,0,1,100),[0,0,0]);
+const centered=new Float32Array([-1,-1,-1,1,1,1]);
+assert.notDeepEqual(explodedOffset(centered,bbox,0,2,100),explodedOffset(centered,bbox,1,2,100));
+console.log('✅ Vue éclatée : assemblage réversible, composants concentriques et géométrie inchangée.');

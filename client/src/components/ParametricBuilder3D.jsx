@@ -1,3 +1,4 @@
+import { explodedOffset } from '../utils/explodedView.mjs';
 import React, { useState, useRef, useEffect } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
@@ -244,6 +245,7 @@ export default function ParametricBuilder3D({ piece, onPublishToOf, onReload }) 
   const [occtError, setOcctError] = useState('');
   const [occtResult, setOcctResult] = useState(null); // { parts, bbox, volumeCm3, areaCm2, elapsedMs, featureWarnings }
   const [hiddenParts, setHiddenParts] = useState({});
+  const [explodePercent, setExplodePercent] = useState(0);
   const [showCodeEditor, setShowCodeEditor] = useState(false);
   const [codeDraft, setCodeDraft] = useState('');
   const [exportingFormat, setExportingFormat] = useState('');
@@ -541,8 +543,9 @@ export default function ParametricBuilder3D({ piece, onPublishToOf, onReload }) 
       }
       clearRootGroup();
       let firstMesh = null;
-      for (const p of occtResult.parts) {
+      for (const [partIndex, p] of occtResult.parts.entries()) {
         if (hiddenParts[p.name]) continue;
+        const offset = explodedOffset(p.vertices, occtResult.bbox, partIndex, occtResult.parts.length, explodePercent);
         const geo = new THREE.BufferGeometry();
         geo.setAttribute('position', new THREE.BufferAttribute(p.vertices, 3));
         geo.setAttribute('normal', new THREE.BufferAttribute(p.normals, 3));
@@ -563,6 +566,7 @@ export default function ParametricBuilder3D({ piece, onPublishToOf, onReload }) 
           clippingPlanes: isSection ? [clipPlaneRef.current] : []
         });
         const mesh = new THREE.Mesh(geo, mat);
+        mesh.position.set(...offset);
         group.add(mesh);
         if (!firstMesh) firstMesh = mesh;
 
@@ -575,7 +579,9 @@ export default function ParametricBuilder3D({ piece, onPublishToOf, onReload }) 
             opacity: isTrans ? 0.85 : 0.72,
             clippingPlanes: isSection ? [clipPlaneRef.current] : []
           });
-          group.add(new THREE.LineSegments(edgeGeo, edgeMat));
+          const edges = new THREE.LineSegments(edgeGeo, edgeMat);
+          edges.position.set(...offset);
+          group.add(edges);
         }
       }
       solidMeshRef.current = firstMesh;
@@ -625,7 +631,7 @@ export default function ParametricBuilder3D({ piece, onPublishToOf, onReload }) 
     if (gridRef.current && mesh.geometry.boundingBox) {
       gridRef.current.position.y = mesh.geometry.boundingBox.min.y - 5;
     }
-  }, [isReplicad, occtResult, occtError, hiddenParts, cadSpec, displayMode, materialInfo.color]);
+  }, [isReplicad, occtResult, occtError, hiddenParts, explodePercent, cadSpec, displayMode, materialInfo.color]);
 
   async function runPlanAnalysis({ fileId = null, filename = '', base64 = null, attachments = [] }) {
     setAnalyzing(true);
@@ -1658,6 +1664,13 @@ export default function ParametricBuilder3D({ piece, onPublishToOf, onReload }) 
                     </button>
                   );
                 })}
+              </div>
+            )}
+
+            {isReplicad && occtResult?.parts?.length > 1 && (
+              <div className="absolute bottom-10 right-2 max-w-[90%] rounded-lg bg-[#0B0F14]/95 border border-cyan-800 p-2 text-xs text-slate-200 space-y-1">
+                <div className="flex items-center gap-2"><button type="button" onClick={() => setExplodePercent(0)} className="border border-slate-600 rounded px-2 py-1">Assembler</button><button type="button" onClick={() => setExplodePercent(60)} className="border border-cyan-700 rounded px-2 py-1">Vue éclatée</button><label>Écart <input aria-label="Écartement des composants" type="range" min="0" max="100" value={explodePercent} onChange={e => setExplodePercent(Number(e.target.value))} className="align-middle w-20 accent-cyan-400" /> {explodePercent}%</label></div>
+                <p className="text-[10px] text-slate-400">Aperçu uniquement : la géométrie et les exports restent assemblés.</p>
               </div>
             )}
 
