@@ -17,7 +17,7 @@ async function trackedFetch(url,options,provider){
   const user=context.getStore();if(!user?.id)return fetch(url,options);
   const d=day();
   const enabled=transaction(()=>{
-    runSql('INSERT OR IGNORE INTO ai_daily_usage (userId,day) VALUES (?,?)',[user.id,d]);
+    runSql('INSERT INTO ai_daily_usage (userId,day) VALUES (?,?) ON CONFLICT(userId,day) DO NOTHING',[user.id,d]);
     const row=queryOne('SELECT * FROM ai_daily_usage WHERE userId=? AND day=?',[user.id,d]);
     const limit=queryOne('SELECT dailyLimit FROM ai_user_limits WHERE userId=?',[user.id])?.dailyLimit || 0;
     if(limit>0){

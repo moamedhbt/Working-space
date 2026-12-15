@@ -63,13 +63,13 @@ function getSettings() {
 function saveSettings({ workDays, shiftStart, shiftEnd }) {
   transaction(() => {
     if (Array.isArray(workDays)) {
-      runSql('INSERT OR REPLACE INTO atelier_settings (key, value) VALUES (?, ?)', ['workDays', JSON.stringify(workDays)]);
+      runSql('INSERT INTO atelier_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value', ['workDays', JSON.stringify(workDays)]);
     }
     if (shiftStart) {
-      runSql('INSERT OR REPLACE INTO atelier_settings (key, value) VALUES (?, ?)', ['shiftStart', shiftStart]);
+      runSql('INSERT INTO atelier_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value', ['shiftStart', shiftStart]);
     }
     if (shiftEnd) {
-      runSql('INSERT OR REPLACE INTO atelier_settings (key, value) VALUES (?, ?)', ['shiftEnd', shiftEnd]);
+      runSql('INSERT INTO atelier_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value', ['shiftEnd', shiftEnd]);
     }
   });
 }
@@ -153,8 +153,8 @@ function readAiProfilesState() {
 
 function writeAiProfilesState(profiles, activeId) {
   transaction(() => {
-    runSql('INSERT OR REPLACE INTO atelier_settings (key, value) VALUES (?, ?)', ['ai_profiles', JSON.stringify(profiles)]);
-    runSql('INSERT OR REPLACE INTO atelier_settings (key, value) VALUES (?, ?)', ['ai_active_profile_id', activeId || '']);
+    runSql('INSERT INTO atelier_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value', ['ai_profiles', JSON.stringify(profiles)]);
+    runSql('INSERT INTO atelier_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value', ['ai_active_profile_id', activeId || '']);
   });
 }
 
@@ -1311,7 +1311,7 @@ function seedInitialData() {
       );
     }
 
-    runSql('INSERT OR REPLACE INTO sequences (key, lastValue) VALUES (?, ?)', [`OF-${new Date().getFullYear()}`, 103]);
+    runSql('INSERT INTO sequences (key, lastValue) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET lastValue=excluded.lastValue', [`OF-${new Date().getFullYear()}`, 103]);
   });
 }
 

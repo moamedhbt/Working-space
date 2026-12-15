@@ -548,7 +548,7 @@ router.post('/planning/drafts/:id/publish', auth, requireRole('directeur', 'chef
     for (const item of plan.operations) {
       if (item.running) continue;
       const op = queryOne('SELECT * FROM operations WHERE id = ?', [item.opId]);
-      runSql('INSERT OR REPLACE INTO planning_published_segments (opId, fingerprint, segmentsJson) VALUES (?, ?, ?)',
+      runSql('INSERT INTO planning_published_segments (opId, fingerprint, segmentsJson) VALUES (?, ?, ?) ON CONFLICT(opId) DO UPDATE SET fingerprint=excluded.fingerprint, segmentsJson=excluded.segmentsJson',
         [item.opId, segmentFingerprint(op), JSON.stringify(item.segments)]);
     }
     runSql('DELETE FROM planning_drafts WHERE id = ?', [draft.id]);

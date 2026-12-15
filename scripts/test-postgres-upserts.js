@@ -1,0 +1,14 @@
+const assert=require('assert'),{Client}=require('pg');
+(async()=>{const url=process.env.PG_LOCAL_TEST_URL,u=new URL(url);assert(['127.0.0.1','localhost'].includes(u.hostname));assert.equal(u.pathname,'/atelier_migration_test');const client=new Client({connectionString:url});await client.connect();const s=`atelier_test_upsert_${Date.now()}`;try{
+ await client.query(`CREATE SCHEMA "${s}"`);await client.query(`SET search_path TO "${s}"`);
+ await client.query('CREATE TABLE atelier_settings(key TEXT PRIMARY KEY,value TEXT); CREATE TABLE sequences(key TEXT PRIMARY KEY,lastvalue BIGINT NOT NULL); CREATE TABLE trs_record_batches(machineid TEXT,day TEXT,batchesjson TEXT NOT NULL,PRIMARY KEY(machineid,day)); CREATE TABLE planning_published_segments(opid TEXT PRIMARY KEY,fingerprint TEXT NOT NULL,segmentsjson TEXT NOT NULL); CREATE TABLE ai_daily_usage(userid TEXT,day TEXT,calls BIGINT DEFAULT 0,PRIMARY KEY(userid,day)); CREATE TABLE web_push_keys(id INTEGER PRIMARY KEY,publickey TEXT,privatekey TEXT)');
+ const tests=[
+ ['INSERT INTO atelier_settings (key, value) VALUES ($1,$2) ON CONFLICT(key) DO UPDATE SET value=excluded.value',['k','a'],['k','b'],'SELECT value AS v FROM atelier_settings','b'],
+ ['INSERT INTO sequences (key,lastValue) VALUES ($1,$2) ON CONFLICT(key) DO UPDATE SET lastValue=excluded.lastValue',['k',1],['k',2],'SELECT lastValue AS v FROM sequences','2'],
+ ['INSERT INTO trs_record_batches(machineId,day,batchesJson) VALUES($1,$2,$3) ON CONFLICT(machineId,day) DO UPDATE SET batchesJson=excluded.batchesJson',['m','d','a'],['m','d','b'],'SELECT batchesJson AS v FROM trs_record_batches','b'],
+ ['INSERT INTO planning_published_segments (opId,fingerprint,segmentsJson) VALUES ($1,$2,$3) ON CONFLICT(opId) DO UPDATE SET fingerprint=excluded.fingerprint,segmentsJson=excluded.segmentsJson',['o','a','a'],['o','b','b'],'SELECT segmentsJson AS v FROM planning_published_segments','b'],
+ ['INSERT INTO web_push_keys(id,publicKey,privateKey) VALUES (1,$1,$2) ON CONFLICT(id) DO NOTHING',['original','p'],['nouvelle','q'],'SELECT publicKey AS v FROM web_push_keys','original']];
+ for(const [sql,first,second,check,expected] of tests){await client.query(sql,first);await client.query(sql,second);assert.equal((await client.query(check)).rows[0].v,expected)}
+ const sql='INSERT INTO ai_daily_usage(userId,day) VALUES($1,$2) ON CONFLICT(userId,day) DO NOTHING';await client.query(sql,['u','d']);await client.query("UPDATE ai_daily_usage SET calls=5");await client.query(sql,['u','d']);assert.equal((await client.query('SELECT calls FROM ai_daily_usage')).rows[0].calls,'5');
+ console.log('✅ PostgreSQL : paramètres, planning, TRS, séquences et compteurs testés sans écrasement involontaire.');
+ }finally{await client.query(`DROP SCHEMA IF EXISTS "${s}" CASCADE`);await client.end()}})().catch(e=>{console.error(e.message);process.exitCode=1});

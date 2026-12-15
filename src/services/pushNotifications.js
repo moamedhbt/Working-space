@@ -13,7 +13,7 @@ const EVENTS={
  'CONSIGNE ATELIER':{title:'Consigne atelier',body:'Une consigne a été mise à jour. Consultez l’application.',roles:['directeur','chef','operateur']}
 };
 function isSupportedAction(a){return Object.hasOwn(EVENTS,a)}
-function getKeys(){let keys=queryOne('SELECT publicKey,privateKey FROM web_push_keys WHERE id=1');if(!keys){const generated=webpush.generateVAPIDKeys();runSql('INSERT OR IGNORE INTO web_push_keys(id,publicKey,privateKey) VALUES (1,?,?)',[generated.publicKey,generated.privateKey]);keys=queryOne('SELECT publicKey,privateKey FROM web_push_keys WHERE id=1')}return keys}
+function getKeys(){let keys=queryOne('SELECT publicKey,privateKey FROM web_push_keys WHERE id=1');if(!keys){const generated=webpush.generateVAPIDKeys();runSql('INSERT INTO web_push_keys(id,publicKey,privateKey) VALUES (1,?,?) ON CONFLICT(id) DO NOTHING',[generated.publicKey,generated.privateKey]);keys=queryOne('SELECT publicKey,privateKey FROM web_push_keys WHERE id=1')}return keys}
 function validateSubscription(s){
  if(!s||typeof s.endpoint!=='string'||s.endpoint.length>2048||!s.keys||typeof s.keys.p256dh!=='string'||typeof s.keys.auth!=='string')throw Error('Abonnement invalide.');
  let u;try{u=new URL(s.endpoint)}catch{throw Error('Adresse de notification invalide.')}
