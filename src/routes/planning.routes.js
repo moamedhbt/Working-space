@@ -287,10 +287,20 @@ function approvalFingerprint(piece) {
   return crypto.createHash('sha256').update(JSON.stringify({piece,operations})).digest('hex');
 }
 
+// Conversation history is private to the current director. Only text is persisted;
+// historical action cards are not restored, so old approvals cannot be replayed.
+router.get('/direction/conversations',auth,requireRole('directeur'),(req,res)=>{
+  const rows=queryAll('SELECT id FROM direction_conversations WHERE userId=? ORDER BY updatedAtMs DESC LIMIT 50',[req.user.id]);
+  const chats=rows.map(({id})=>({id,messages:queryAll('SELECT role,text FROM direction_conversation_messages WHERE userId=? AND conversationId=? ORDER BY seq DESC LIMIT 200',[req.user.id,id]).reverse()}));
+  res.set('Cache-Control','no-store');res.json({chats});
+});
+
 // Direction assistant: curated snapshot, no mutations or publication capabilities.
 router.post('/direction/assistant',auth,requireRole('directeur'),async(req,res,next)=>{
  try {
   const question=String(req.body?.question||'').trim();
+  const conversationId=req.body?.conversationId;
+  if(conversationId!==undefined && (typeof conversationId!=='string'||!/^[a-zA-Z0-9_-]{1,80}$/.test(conversationId)))return res.status(400).json({error:'Identifiant de conversation invalide.'});
   if(!question||question.length>2000)return res.status(400).json({error:'Saisissez une question de 1 à 2000 caractères.'});
   const history=Array.isArray(req.body?.history)?req.body.history.slice(-10).filter(x=>x&&['user','assistant'].includes(x.role)&&typeof x.text==='string').map(x=>({role:x.role,text:x.text.slice(0,1500)})):[];
   const allPieces=getEnrichedPieces();
@@ -381,7 +391,15 @@ router.post('/direction/assistant',auth,requireRole('directeur'),async(req,res,n
   }
   const pieceIds=(Array.isArray(data.pieceIds)?data.pieceIds:[]).filter(id=>typeof id==='string'&&allPieces.some(p=>p.id===id)).slice(0,8);
   const machineIds=(Array.isArray(data.machineIds)?data.machineIds:[]).filter(id=>typeof id==='string'&&machines.some(m=>m.id===id)).slice(0,8);
-  res.json({answer:data.answer.slice(0,6000),model:response.model,provider:response.provider,limited:context.limited,generatedAt:context.generatedAt,toolCoverage,proposal,approval,instruction,purchase,ofPriority,actionError,pieceIds,machineIds});
+  let conversationSaved=null;
+  if(conversationId){
+    try { transaction(()=>{
+      const now=Date.now();
+      runSql('INSERT INTO direction_conversations (userId,id,updatedAtMs) VALUES (?,?,?) ON CONFLICT(userId,id) DO UPDATE SET updatedAtMs=excluded.updatedAtMs',[req.user.id,conversationId,now]);
+      for(const [role,text] of [['user',question],['assistant',data.answer.slice(0,6000)]]) runSql('INSERT INTO direction_conversation_messages (userId,conversationId,role,text,createdAtMs) VALUES (?,?,?,?,?)',[req.user.id,conversationId,role,text,now]);
+    });conversationSaved=true; } catch(error) {console.error('Historique Direction non enregistré :',error.message);conversationSaved=false;}
+  }
+  res.json({conversationSaved,answer:data.answer.slice(0,6000),model:response.model,provider:response.provider,limited:context.limited,generatedAt:context.generatedAt,toolCoverage,proposal,approval,instruction,purchase,ofPriority,actionError,pieceIds,machineIds});
  }catch(err){next(err)}
 });
 

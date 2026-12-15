@@ -147,6 +147,18 @@ try {for(let i=0;i<60;i++){try{if((await fetch(base+'/api/tv')).ok)break;}catch{
    assert.equal((await req('/api/direction/assistant','POST',{question:''},d)).status,400);
    const beforeDirection=db.prepare('SELECT id,planningValide FROM pieces ORDER BY id').all();
    mockAnswer={answer:'Vérifiez les pannes enregistrées.'};mockUsage={prompt_tokens:5,completion_tokens:3,total_tokens:8};
+   assert.equal((await req('/api/direction/conversations','GET',null,u)).status,403);
+   assert.equal((await req('/api/direction/assistant','POST',{question:'Bonjour',conversationId:'../non'},d)).status,400);
+   const savedConversation=await req('/api/direction/assistant','POST',{question:'Bilan privé',conversationId:'session_test_1'},d);
+   assert.equal(savedConversation.status,200);assert.equal(savedConversation.data.conversationSaved,true);
+   const historyRead=await req('/api/direction/conversations','GET',null,d);
+   const savedThread=historyRead.data.chats.find(c=>c.id==='session_test_1');assert(savedThread);assert.deepEqual(savedThread.messages.map(x=>x.role),['user','assistant']);assert.equal(savedThread.messages[0].text,'Bilan privé');
+   db.prepare("INSERT INTO users(id,nom,username,passwordHash,role,actif) SELECT 'u-directeur-test','Autre directeur','directiontest',passwordHash,'directeur',1 FROM users WHERE id='u1'").run();
+   const other=(await req('/api/login','POST',{username:'directiontest',password:'1234'})).data.token;assert(other);
+   assert.equal((await req('/api/direction/conversations','GET',null,other)).data.chats.length,0);
+   assert.equal((await req('/api/direction/assistant','POST',{question:'Autre utilisateur',conversationId:'session_test_1'},other)).data.conversationSaved,true);
+   assert.equal((await req('/api/direction/conversations','GET',null,d)).data.chats.find(c=>c.id==='session_test_1').messages.length,2);
+   console.log('✅ Historique Direction : stockage par compte, accès interdit et isolation entre directeurs.');
    const directionReply=await req('/api/direction/assistant','POST',{question:'Quoi vérifier ?',history:[{role:'user',text:'Bonjour'}]},d);
    assert.equal(directionReply.status,200);assert.equal(directionReply.data.answer,'Vérifiez les pannes enregistrées.');assert(lastPrompt.includes('Bonjour'));assert(!lastPrompt.includes('SECRET CLIENT'));
    assert.deepEqual(db.prepare('SELECT id,planningValide FROM pieces ORDER BY id').all(),beforeDirection);

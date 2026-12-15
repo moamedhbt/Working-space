@@ -1,3 +1,4 @@
+import DirectionDailySummary from './DirectionDailySummary';
 import AiUsagePanel from './AiUsagePanel';
 import TrsRecords from './TrsRecords';
 import React, { useState, useEffect } from 'react';
@@ -34,7 +35,7 @@ function nowLinePercent() {
   return Math.max(0, Math.min(100, ((mins - start) / (end - start)) * 100));
 }
 
-export default function DirectionView({ state, user, reload, activePanel = 'overview', search = '', onOpenPlanning, onOpenTokens, onOpenChef, directionProposal, onDirectionProposal, directionMessages, setDirectionMessages, directionChats, directionChatId, onSelectDirectionChat, onNewDirectionChat }) {
+export default function DirectionView({ state, user, reload, activePanel = 'overview', search = '', onOpenPlanning, onOpenTokens, onOpenChef, directionProposal, onDirectionProposal, directionMessages, setDirectionMessages, directionChats, directionChatId, directionChatsLoading, directionChatsError, onSelectDirectionChat, onNewDirectionChat }) {
   const activeMachines = state.machines.filter(m => m.actif);
   const operators = state.users.filter(u => u.role === 'operateur' && u.actif !== 0);
 
@@ -815,6 +816,8 @@ export default function DirectionView({ state, user, reload, activePanel = 'over
             <button type="button" onClick={onOpenTokens} className="text-left rounded-xl border border-purple-500/30 bg-[#1c192c] px-4 py-3 hover:border-purple-400"><strong className="block text-sm text-white">Consommation & limites IA →</strong><span className="block text-xs text-slate-400 mt-1">Tokens et limite quotidienne par utilisateur</span></button>
           </section>
 
+          <DirectionDailySummary state={state} onOpenPiece={setTimelinePiece} onOpenChef={onOpenChef} />
+
           {/* OFS EN ATTENTE DE VALIDATION DIRECTION (CRÉÉS PAR CHEF OU BE) */}
           {state.pieces.filter(p => p.statut === 'À valider').length > 0 && (
             <div className="p-4 rounded-[6px] bg-purple-500/15 border border-purple-500/40 space-y-2.5 text-xs">
@@ -861,7 +864,7 @@ export default function DirectionView({ state, user, reload, activePanel = 'over
             ))}
           </div>
 
-          <DirectionAssistant chats={directionChats} chatId={directionChatId} onSelectChat={onSelectDirectionChat} onNewChat={onNewDirectionChat} messages={directionMessages} setMessages={setDirectionMessages} reload={reload} state={state} onOpenPiece={setTimelinePiece} onOpenPlanning={onOpenPlanning} onShowProposal={onDirectionProposal} />
+          <DirectionAssistant chats={directionChats} chatId={directionChatId} chatsLoading={directionChatsLoading} chatsError={directionChatsError} onSelectChat={onSelectDirectionChat} onNewChat={onNewDirectionChat} messages={directionMessages} setMessages={setDirectionMessages} reload={reload} state={state} onOpenPiece={setTimelinePiece} onOpenPlanning={onOpenPlanning} onShowProposal={onDirectionProposal} />
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
             <div className="lg:col-span-2 min-w-0"><DirectionMachines onOpenPlanning={onOpenPlanning}/></div>
             <AttentionDirection state={state} onOpenPlanning={onOpenPlanning} onOpenChef={onOpenChef} onOpenPiece={setTimelinePiece}/>
@@ -940,7 +943,7 @@ export default function DirectionView({ state, user, reload, activePanel = 'over
             </div>
           </div>
 
-          <DirectionAssistant chats={directionChats} chatId={directionChatId} onSelectChat={onSelectDirectionChat} onNewChat={onNewDirectionChat} messages={directionMessages} setMessages={setDirectionMessages} reload={reload} state={state} onOpenPiece={setTimelinePiece} onOpenPlanning={onOpenPlanning} onShowProposal={onDirectionProposal} />
+          <DirectionAssistant chats={directionChats} chatId={directionChatId} chatsLoading={directionChatsLoading} chatsError={directionChatsError} onSelectChat={onSelectDirectionChat} onNewChat={onNewDirectionChat} messages={directionMessages} setMessages={setDirectionMessages} reload={reload} state={state} onOpenPiece={setTimelinePiece} onOpenPlanning={onOpenPlanning} onShowProposal={onDirectionProposal} />
           <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-100">Les totaux mélangent les données enregistrées sur toutes les périodes. La charge compare les opérations ouvertes à une capacité journalière ; ce n’est pas une charge du jour. Les écarts prévu/réel ne mesurent pas à eux seuls la performance d’une personne.</div>
           <TrsRecords machines={state.machines} />
           {/* 5 TRS & SETUP KPIS */}
@@ -1246,9 +1249,13 @@ export default function DirectionView({ state, user, reload, activePanel = 'over
       {/* PANEL 6: ADMIN */}
       {activePanel === 'admin' && (
         <div className="space-y-4">
-          <AiUsagePanel />
+          <section className="cyber-card p-4 space-y-2" aria-label="Navigation administration">
+            <h2 className="text-white font-semibold">Comptes, sécurité et IA</h2><p className="text-xs text-slate-400">Accès rapide aux réglages, aux comptes et au journal.</p>
+            <div className="flex flex-wrap gap-2">{[['admin-tokens','Tokens et limites'],['admin-ai','Fournisseurs IA'],['admin-comptes','Comptes'],['admin-audit','Sauvegardes et audit']].map(([id,label])=><button type="button" key={id} onClick={()=>document.getElementById(id)?.scrollIntoView({behavior:'smooth',block:'start'})} className="px-3 py-2 text-xs rounded-lg border border-slate-600 text-cyan-200 hover:border-cyan-400">{label}</button>)}</div>
+          </section>
+          <div id="admin-tokens"><AiUsagePanel /></div>
           {/* MULTI-PROVIDER AI VAULT CARD (DIRECTEUR ONLY) */}
-          <div className="cyber-card p-4 border-purple-500/30 space-y-4">
+          <div id="admin-ai" className="cyber-card p-4 border-purple-500/30 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <Sparkles className="w-4 h-4 text-purple-400" />
@@ -1538,7 +1545,7 @@ export default function DirectionView({ state, user, reload, activePanel = 'over
           </div>
 
           <div className="grid md:grid-cols-2 gap-4">
-          <div className="cyber-card p-4">
+          <div id="admin-comptes" className="cyber-card p-4">
             <h3 className="font-semibold text-sm mb-3 flex items-center gap-2"><UserPlus className="w-4 h-4 text-[#22D3EE]" /> Comptes Utilisateurs</h3>
             <div className="grid grid-cols-2 gap-2 text-xs">
               <input placeholder="Nom complet" value={newUser.nom} onChange={e => setNewUser({ ...newUser, nom: e.target.value })} className="p-2 rounded-[6px] bg-[#0B0F14] border border-[#1E2A38]" />
@@ -1593,7 +1600,7 @@ export default function DirectionView({ state, user, reload, activePanel = 'over
             </div>
           </div>
 
-          <div className="cyber-card p-4 flex flex-col space-y-3">
+          <div id="admin-audit" className="cyber-card p-4 flex flex-col space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="font-semibold text-sm">Sauvegarde, Export Historique & Audit</h3>
               <button type="button" onClick={triggerBackup} className="px-2.5 py-1 rounded-[6px] bg-[#0B0F14] border border-[#1E2A38] hover:border-[#22D3EE] text-xs text-[#22D3EE] flex items-center gap-1.5 cursor-pointer">

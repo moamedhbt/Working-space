@@ -840,6 +840,17 @@ function createSchema() {
       value TEXT
     );
 
+    CREATE TABLE IF NOT EXISTS direction_conversations (
+      userId TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      id TEXT NOT NULL, updatedAtMs INTEGER NOT NULL, PRIMARY KEY(userId,id)
+    );
+    CREATE TABLE IF NOT EXISTS direction_conversation_messages (
+      seq INTEGER PRIMARY KEY AUTOINCREMENT, userId TEXT NOT NULL, conversationId TEXT NOT NULL,
+      role TEXT NOT NULL, text TEXT NOT NULL, createdAtMs INTEGER NOT NULL,
+      FOREIGN KEY(userId,conversationId) REFERENCES direction_conversations(userId,id) ON DELETE CASCADE
+    );
+    CREATE INDEX IF NOT EXISTS idx_direction_conversation_messages ON direction_conversation_messages(userId,conversationId,seq);
+
     CREATE TABLE IF NOT EXISTS planning_drafts (
       id TEXT PRIMARY KEY,
       snapshotHash TEXT NOT NULL,

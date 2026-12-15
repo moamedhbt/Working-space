@@ -48,6 +48,8 @@ function defaultTabForRole(role) {
   return 'operateur';
 }
 
+function freshChatId() { return globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`; }
+
 export default function App() {
   const [user, setUser] = useState(null);
   const [authChecking, setAuthChecking] = useState(true);
@@ -55,12 +57,13 @@ export default function App() {
   const [state, setState] = useState({ users: [], machines: [], pieces: [], pannes: [], auditLogs: [] });
   const [tab, setTab] = useState('overview');
   const [directionProposal, setDirectionProposal] = useState(null);
-  const [directionChats, setDirectionChats] = useState([{ id: 'initial', messages: [] }]);
-  const [directionChatId, setDirectionChatId] = useState('initial');
+  const [directionChats, setDirectionChats] = useState([]);
+  const [directionChatId, setDirectionChatId] = useState('');
+  const [directionChatsLoading, setDirectionChatsLoading] = useState(false), [directionChatsError, setDirectionChatsError] = useState('');
   const directionMessages = directionChats.find(chat => chat.id === directionChatId)?.messages || [];
   const setDirectionMessages = update => { const id = directionChatId; setDirectionChats(chats => chats.map(chat => chat.id === id ? { ...chat, messages: typeof update === 'function' ? update(chat.messages) : update } : chat)); };
-  function newDirectionChat() { const id = `${Date.now()}-${Math.random().toString(36).slice(2)}`; setDirectionChats(chats => [...chats, { id, messages: [] }]); setDirectionChatId(id); }
-  function resetDirectionChats() { setDirectionChats([{ id: 'initial', messages: [] }]); setDirectionChatId('initial'); }
+  function newDirectionChat() { const id = freshChatId(); setDirectionChats(chats => [...chats, { id, messages: [] }]); setDirectionChatId(id); }
+  function resetDirectionChats() { setDirectionChats([]); setDirectionChatId(''); setDirectionChatsError(''); }
   const [collapsed, setCollapsed] = useState(false);
   const [search, setSearch] = useState('');
   const [clock, setClock] = useState(new Date().toLocaleTimeString('fr-FR'));
@@ -137,6 +140,21 @@ export default function App() {
     const timer = setInterval(reload, 10000);
     return () => clearInterval(timer);
   }, [user?.id]);
+
+  useEffect(() => {
+    if (!user?.id || user.role !== 'directeur') return;
+    let alive = true; setDirectionChatsLoading(true); setDirectionChatsError('');
+    api('/api/direction/conversations').then(data => {
+      if (!alive) return;
+      const chats = Array.isArray(data.chats) && data.chats.length ? data.chats : [{ id: freshChatId(), messages: [] }];
+      setDirectionChats(chats); setDirectionChatId(chats[0].id);
+    }).catch(() => {
+      if (!alive) return;
+      const id = freshChatId(); setDirectionChats([{ id, messages: [] }]); setDirectionChatId(id);
+      setDirectionChatsError('Historique indisponible : les anciennes discussions ne sont pas chargées.');
+    }).finally(() => { if (alive) setDirectionChatsLoading(false); });
+    return () => { alive = false; };
+  }, [user?.id, user?.role]);
 
   function handleLogin(u) {
     setDirectionProposal(null);
@@ -315,7 +333,7 @@ export default function App() {
           )}
           <ViewErrorBoundary key={tab}>
             {['overview', 'pilotage', 'planning', 'simulator', 'dossiers', 'admin', 'tokens'].includes(tab) && (
-              <DirectionView state={state} user={user} reload={reload} activePanel={tab} search={search} onOpenPlanning={() => setTab('planning')} directionProposal={directionProposal} directionMessages={directionMessages} setDirectionMessages={setDirectionMessages} directionChats={directionChats} directionChatId={directionChatId} onSelectDirectionChat={setDirectionChatId} onNewDirectionChat={newDirectionChat} onDirectionProposal={proposal=>{setDirectionProposal(proposal);setTab('planning')}} onOpenTokens={() => setTab('tokens')} onOpenChef={() => setTab('chef')} />
+              <DirectionView state={state} user={user} reload={reload} activePanel={tab} search={search} onOpenPlanning={() => setTab('planning')} directionProposal={directionProposal} directionMessages={directionMessages} setDirectionMessages={setDirectionMessages} directionChats={directionChats} directionChatId={directionChatId} directionChatsLoading={directionChatsLoading} directionChatsError={directionChatsError} onSelectDirectionChat={setDirectionChatId} onNewDirectionChat={newDirectionChat} onDirectionProposal={proposal=>{setDirectionProposal(proposal);setTab('planning')}} onOpenTokens={() => setTab('tokens')} onOpenChef={() => setTab('chef')} />
             )}
             {tab === 'chef' && <ChefView state={state} user={user} reload={reload} search={search} />}
             {tab === 'be' && <BeView state={state} user={user} reload={reload} />}

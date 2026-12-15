@@ -10,10 +10,12 @@ export default function ChefPlanningTab({state, reload, showToast, incomingPropo
   const fallbackDialog=useWorkshopDialog();
   const confirmAction=ask || fallbackDialog.ask;
   const [proposal,setProposal]=useState(null), [busy,setBusy]=useState(false);
+  const [previousProposal,setPreviousProposal]=useState(null);
+  function receiveProposal(next) { if (proposal && next && proposal.id !== next.id) setPreviousProposal(proposal); setProposal(next); }
   const [question,setQuestion]=useState(''), [messages,setMessages]=useState([]), [copilotOpen,setCopilotOpen]=useState(false), [copilotError,setCopilotError]=useState(''), [chatBusy,setChatBusy]=useState(false);
   const proposalRef=useRef(null);
   useEffect(()=>{document.querySelectorAll('[aria-label="Conversation avec le copilote"]').forEach(el=>{el.scrollTop=el.scrollHeight})},[messages,chatBusy,copilotOpen]);
-  useEffect(()=>{if(incomingProposal){setProposal(incomingProposal);setTimeout(()=>proposalRef.current?.scrollIntoView({behavior:'smooth',block:'start'}),50)}},[incomingProposal]);
+  useEffect(()=>{if(incomingProposal){receiveProposal(incomingProposal);setTimeout(()=>proposalRef.current?.scrollIntoView({behavior:'smooth',block:'start'}),50)}},[incomingProposal]);
   useEffect(()=>{if(!copilotOpen)return;const onKey=e=>{if(e.key==='Escape')setCopilotOpen(false)};window.addEventListener('keydown',onKey);return()=>window.removeEventListener('keydown',onKey)},[copilotOpen]);
   const [priority,setPriority]=useState(''), [showSettings,setShowSettings]=useState(false);
   const [calendar,setCalendar]=useState({workDays:[0,1,2,3,4],shiftStart:'08:00',shiftEnd:'17:00'});
@@ -22,22 +24,22 @@ export default function ChefPlanningTab({state, reload, showToast, incomingPropo
   const openPieces=state.pieces.filter(p=>!p.archived&&!['Clôturé','Refusé'].includes(p.statut));
   async function calculate(preservePublished = false) {
     setBusy(true);
-    try {const r=await api('/api/planning/drafts','POST',{priorityFirst:priority||null,preservePublished});setProposal(r);showToast('Brouillon calculé, rien n’a été publié.');}
+    try {const r=await api('/api/planning/drafts','POST',{priorityFirst:priority||null,preservePublished});receiveProposal(r);showToast('Brouillon calculé, rien n’a été publié.');}
     catch(e){showToast(e.message,'err')} finally{setBusy(false)}
   }
   async function findGap(operationId) {
     setBusy(true);
-    try {const r=await api('/api/planning/drafts/find-gap','POST',{operationId});setProposal(r.proposal);showToast('Créneau proposé dans un brouillon : vérifiez les changements.');}
+    try {const r=await api('/api/planning/drafts/find-gap','POST',{operationId});receiveProposal(r.proposal);showToast('Créneau proposé dans un brouillon : vérifiez les changements.');}
     catch(e){showToast(e.message,'err')} finally{setBusy(false)}
   }
   async function move(operationId,startDate,startTime) {
     setBusy(true);
-    try {const r=await api('/api/planning/drafts/move','POST',{operationId,startDate,startTime,...(proposal?.id?{draftId:proposal.id}:{})});setProposal(r.proposal);showToast('Déplacement préparé : vérifiez les délais et changements.');}
+    try {const r=await api('/api/planning/drafts/move','POST',{operationId,startDate,startTime,...(proposal?.id?{draftId:proposal.id}:{})});receiveProposal(r.proposal);showToast('Déplacement préparé : vérifiez les délais et changements.');}
     catch(e){showToast(e.message,'err')} finally{setBusy(false)}
   }
   async function reassign(operationId,machineId) {
     setBusy(true);
-    try {const r=await api('/api/planning/drafts/reassign','POST',{operationId,machineId});setProposal(r.proposal);showToast('Changement préparé : vérifiez les capacités et le brouillon.');}
+    try {const r=await api('/api/planning/drafts/reassign','POST',{operationId,machineId});receiveProposal(r.proposal);showToast('Changement préparé : vérifiez les capacités et le brouillon.');}
     catch(e){showToast(e.message,'err')} finally{setBusy(false)}
   }
   async function proposeOperation(payload) {
@@ -45,7 +47,7 @@ export default function ChefPlanningTab({state, reload, showToast, incomingPropo
     setBusy(true);
     try {
       const result=await api('/api/planning/drafts/operation','POST',payload);
-      setProposal(result.proposal);
+      receiveProposal(result.proposal);
       showToast('Proposition calculée : consultez les changements avant de publier.');
       setTimeout(()=>proposalRef.current?.scrollIntoView({behavior:'smooth',block:'start'}),50);
       return true;
@@ -54,14 +56,14 @@ export default function ChefPlanningTab({state, reload, showToast, incomingPropo
   async function publish() {
     if(!proposal || !await confirmAction('Publier ce brouillon et ses changements pour les opérateurs et la TV ?', {title:'Publier le planning',confirmLabel:'Publier'}))return;
     setBusy(true);
-    try {const r=await api(`/api/planning/drafts/${proposal.id}/publish`,'POST',{});setProposal(null);showToast(`${r.published} OF publiés · ${r.blocked?.length || 0} bloqués exclus.`);reload();}
+    try {const r=await api(`/api/planning/drafts/${proposal.id}/publish`,'POST',{});setProposal(null);setPreviousProposal(null);showToast(`${r.published} OF publiés · ${r.blocked?.length || 0} bloqués exclus.`);reload();}
     catch(e){showToast(e.message,'err')} finally{setBusy(false)}
   }
   async function askCopilot(e) {
     e.preventDefault();const text=question.trim();if(!text||chatBusy)return;
     const prior=messages.filter(m=>m.role==='user'||m.role==='assistant').map(({role,text})=>({role,text})).slice(-12);
     setMessages(prev=>[...prev,{role:'user',text}]);setQuestion('');setChatBusy(true);setCopilotError('');
-    try{const r=await api('/api/planning/copilot','POST',{question:text,history:prior});setMessages(prev=>[...prev,{role:'assistant',text:r.answer,model:r.model,proposalId:r.proposal?.id}]);if(r.proposal)setProposal(r.proposal)}
+    try{const r=await api('/api/planning/copilot','POST',{question:text,history:prior});setMessages(prev=>[...prev,{role:'assistant',text:r.answer,model:r.model,proposalId:r.proposal?.id}]);if(r.proposal)receiveProposal(r.proposal)}
     catch(err){setCopilotError(err.message)}finally{setChatBusy(false)}
   }
   async function saveSettings(){
@@ -88,6 +90,11 @@ export default function ChefPlanningTab({state, reload, showToast, incomingPropo
     {showSettings && <div className="cyber-card p-4 flex flex-wrap items-center gap-3 text-xs"><span className="text-slate-400">Jours ouvrés</span>{DAYS.map(([n,label])=><button type="button" key={n} onClick={()=>setCalendar(p=>({...p,workDays:p.workDays.includes(n)?p.workDays.filter(d=>d!==n):[...p.workDays,n].sort()}))} className={`px-2 py-1 rounded border ${calendar.workDays.includes(n)?'text-cyan-300 border-cyan-500':'text-slate-500 border-slate-700'}`}>{label}</button>)}<input type="time" value={calendar.shiftStart} onChange={e=>setCalendar({...calendar,shiftStart:e.target.value})} className="p-1 bg-slate-900 border border-slate-700 rounded"/><span>–</span><input type="time" value={calendar.shiftEnd} onChange={e=>setCalendar({...calendar,shiftEnd:e.target.value})} className="p-1 bg-slate-900 border border-slate-700 rounded"/><button type="button" disabled={busy} onClick={saveSettings} className="px-3 py-1 rounded bg-cyan-500 text-slate-950 font-semibold">Enregistrer</button></div>}
     <section className="cyber-card p-4 space-y-3">
       <div className="flex flex-wrap justify-between gap-3"><div><h3 className="text-sm font-semibold text-white">Préparer un planning</h3><p className="text-xs text-slate-400 mt-1">Un brouillon ne change pas le planning publié.</p></div><div className="flex gap-2 flex-wrap"><select aria-label="OF à avancer" value={priority} onChange={e=>setPriority(e.target.value)} className="px-2 py-2 rounded bg-slate-900 border border-slate-700 text-xs"><option value="">Priorités habituelles</option>{openPieces.map(p=><option key={p.id} value={p.id}>Avancer {p.id} · {p.nom}</option>)}</select><button type="button" disabled={busy} onClick={()=>calculate(false)} className="px-3 py-2 rounded bg-cyan-400 text-slate-950 font-semibold text-xs disabled:opacity-50">Calculer un brouillon</button></div></div>
+      {proposal && previousProposal && <section aria-label="Comparer les propositions" className="rounded-lg border border-cyan-800 bg-slate-950/60 p-3 space-y-2 text-xs">
+        <div className="flex flex-wrap justify-between items-center gap-2"><strong className="text-cyan-200">Comparer deux brouillons</strong><button type="button" disabled={busy} onClick={()=>{setProposal(previousProposal);setPreviousProposal(proposal)}} className="rounded border border-cyan-700 px-3 py-2 text-cyan-200 disabled:opacity-50">Revoir l’autre brouillon</button></div>
+        <div className="grid sm:grid-cols-2 gap-2">{[['Brouillon affiché',proposal],['Brouillon précédent',previousProposal]].map(([label,p])=><div key={label} className="rounded border border-slate-700 p-2"><strong>{label}</strong><p className="text-slate-300 mt-1">{p.operations?.length||0} opérations · {p.changes?.length||0} changements · {p.blockers?.length||0} blocages · {p.warnings?.length||0} avertissements</p><p className="text-slate-400 mt-1">{p.publishablePieceIds?.length||0} OF publiables selon ce calcul</p></div>)}</div>
+        <p className="text-slate-400">Comparaison indicative : les données peuvent avoir changé entre les calculs. Consultez les détails de chaque brouillon. Publication toujours soumise à confirmation et à la vérification de validité par le serveur.</p>
+      </section>}
       {proposal && <div ref={proposalRef} className="border-t border-slate-800 pt-3 space-y-2"><div className="flex flex-wrap items-center gap-2 text-xs"><span className="text-cyan-300">Proposition à vérifier · non publiée</span><span className="text-slate-300">{proposal.operations.length} opérations · {proposal.changes?.length||0} changements · {proposal.blockers.length} blocages</span></div>{proposal.blockers.map((v,i)=><div className="text-xs text-red-300 flex gap-1" key={i}><AlertTriangle size={13}/> {v}</div>)}{proposal.warnings.map((v,i)=><div className="text-xs text-amber-300" key={i}>• {v}</div>)}<p className="text-[11px] text-slate-400">Les OF bloqués sont exclus et retirés de la publication ; les opérations en cours restent visibles aux opérateurs.</p><details key={proposal.id} open className="text-xs text-slate-300"><summary className="cursor-pointer text-cyan-300">Voir les changements ({proposal.changes?.length||0})</summary><div className="max-h-48 overflow-auto space-y-2 pt-2">{(proposal.changes||[]).map(c=><div key={c.opId} className="p-2 bg-slate-900 rounded"><strong>{c.pieceId} · {c.libelle}</strong><br/>{c.before} → {c.after}<br/>Machine : {c.machineBefore} → {state.machines.find(m=>m.id===c.machineAfter)?.nom || c.machineAfter}{c.detailChanged && <><br/>Opérateur : {state.users.find(u=>u.id===c.operatorBefore)?.nom || c.operatorBefore} → {state.users.find(u=>u.id===c.operatorAfter)?.nom || c.operatorAfter}<br/>Temps prévu : {c.durationBefore} → {c.durationAfter} min{proposal.operationEdit?.operationId===c.opId && <> · réglage {proposal.operationEdit.tempsReglageMin} min · unitaire {proposal.operationEdit.tempsUnitaireMin} min/pièce</>}</>}{c.segmentsChanged && ((c.beforeSlots?.length||0)>1 || (c.afterSlots?.length||0)>1) && <details className="mt-1 text-slate-400"><summary className="cursor-pointer">Détail des journées</summary><p>Avant : {c.beforeSlots?.map(s=>`${s.date} ${s.start}–${s.end}`).join(' · ') || 'Non publié'}</p><p>Après : {c.afterSlots?.map(s=>`${s.date} ${s.start}–${s.end}`).join(' · ')}</p></details>}</div>)}</div></details><div className="flex gap-2 flex-wrap"><button type="button" disabled={busy||proposal.fatal?.length>0||!proposal.publishablePieceIds?.length} onClick={publish} className="px-3 py-2 rounded bg-emerald-600 text-white text-xs font-semibold disabled:opacity-40 flex items-center gap-1"><CheckCircle2 size={14}/> Confirmer et publier</button><button type="button" onClick={()=>setProposal(null)} className="px-3 py-2 rounded border border-slate-700 text-xs">Fermer l’aperçu</button></div><p className="text-[11px] text-slate-500">Un changement de données ou un brouillon de plus de dix minutes nécessite un nouveau calcul. Vérifiez les capacités et outils.</p></div>}
     </section>
     <div className="text-xs text-slate-400">Après une panne, une urgence ou un retard, préparez une adaptation qui conserve les OF publiés encore valides : <button type="button" disabled={busy} onClick={()=>calculate(true)} className="text-cyan-300 underline">Préparer une adaptation</button>. Vérifiez les changements et les délais avant publication.</div>
