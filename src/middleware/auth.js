@@ -2,6 +2,8 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { queryOne } = require('../db/database');
+const { sqliteUsers } = require('../db/users');
+const users = sqliteUsers({queryOne});
 const {inUser}=require('../services/aiUsage');
 
 const SECRET_FILE = path.join(__dirname, '../../.app-secret');
@@ -57,7 +59,8 @@ function verifyToken(token) {
   }
 }
 
-function auth(req, res, next) {
+async function auth(req, res, next) {
+  try {
   const h = req.headers.authorization || '';
   const token = h.startsWith('Bearer ') ? h.slice(7) : null;
   const session = verifyToken(token);
@@ -65,7 +68,7 @@ function auth(req, res, next) {
     return res.status(401).json({ error: 'Session expirée ou non autorisée' });
   }
   // Always hydrate live user from DB so renames/role changes/deactivations take effect immediately
-  const liveUser = queryOne('SELECT id, nom, username, role, actif FROM users WHERE id = ?', [session.id]);
+  const liveUser = await users.activeIdentity(session.id);
   if (!liveUser || !liveUser.actif) {
     return res.status(401).json({ error: 'Compte introuvable ou désactivé' });
   }
@@ -76,6 +79,7 @@ function auth(req, res, next) {
     role: liveUser.role
   };
   inUser(req.user, next);
+  } catch(error) { next(error); }
 }
 
 function requireRole(...roles) {

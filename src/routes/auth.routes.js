@@ -1,5 +1,7 @@
 const express = require('express');
 const { queryOne } = require('../db/database');
+const { sqliteUsers } = require('../db/users');
+const users = sqliteUsers({queryOne});
 const { verifyPassword, signToken, auth } = require('../middleware/auth');
 
 const router = express.Router();
@@ -10,9 +12,10 @@ const mediaCookieOptions = { httpOnly: true, sameSite: 'strict', secure: process
 function setMediaCookie(res, token) { res.cookie('atelier_media', token, mediaCookieOptions); }
 
 
-router.post('/login', (req, res) => {
+router.post('/login', async (req, res, next) => {
+  try {
   const { username, password } = req.body || {};
-  const user = queryOne('SELECT * FROM users WHERE username = ?', [(username || '').trim()]);
+  const user = await users.byUsername((username || '').trim());
   if (!user || !user.actif || !verifyPassword(password || '', user.passwordHash)) {
     return res.status(401).json({ error: 'Identifiant ou mot de passe incorrect' });
   }
@@ -28,6 +31,7 @@ router.post('/login', (req, res) => {
     token,
     user: { id: user.id, nom: user.nom, username: user.username, role: user.role }
   });
+  } catch(error) { next(error); }
 });
 
 router.get('/me', auth, (req, res) => {
