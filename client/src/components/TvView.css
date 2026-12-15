@@ -16,3 +16,17 @@
 @media(max-width:1000px){.tv-header-right{gap:10px}.tv-header{flex-wrap:wrap}.tv-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.tv-shell{gap:18px}}
 @media(max-width:700px){.tv-dashboard{min-height:calc(100vh - 100px);border-radius:12px}.tv-shell{padding:17px;gap:16px}.tv-brand-mark{width:42px;height:42px}.tv-brand h1{font-size:25px}.tv-brand p{font-size:11px}.tv-header{align-items:flex-start;gap:12px}.tv-header-right{width:100%;justify-content:space-between}.tv-clock{margin-left:auto}.tv-clock strong{font-size:24px}.tv-clock span{font-size:10px}.tv-metrics{gap:8px}.tv-metric{min-height:67px;padding:10px;gap:9px}.tv-metric-icon{width:34px;height:34px}.tv-metric strong{font-size:22px}.tv-metric span{font-size:9px}.tv-grid{grid-template-columns:1fr}.tv-machine{padding:14px}.tv-current{min-height:127px}.tv-section-heading h2 small{display:block;margin-top:3px}.tv-heading-dash{display:none}.tv-footer{font-size:9px}.tv-footer>span:last-child{display:none}}
 @media(prefers-reduced-motion:reduce){.tv-dashboard *{animation:none!important;transition:none!important}}
+
+/* Dedicated display: fit the complete board in the screen; pages rotate automatically. */
+@media (min-width: 701px) and (min-height: 600px) {
+  .tv-dashboard:fullscreen { overflow: hidden; }
+  .tv-dashboard:fullscreen .tv-shell { height: 100vh; min-height: 0; box-sizing: border-box; padding: clamp(12px, 1.7vh, 24px) clamp(18px, 2vw, 38px); gap: clamp(8px, 1.2vh, 16px); }
+  .tv-dashboard:fullscreen .tv-header { padding-bottom: 1vh; }
+  .tv-dashboard:fullscreen .tv-metric { min-height: 0; padding: clamp(8px, 1vh, 14px); }
+  .tv-dashboard:fullscreen .tv-grid { flex: 1; min-height: 0; grid-auto-rows: minmax(0, 1fr); gap: clamp(8px, 1vh, 14px); }
+  .tv-dashboard:fullscreen .tv-machine { min-height: 0; display: flex; flex-direction: column; padding: clamp(10px, 1.2vh, 18px); }
+  .tv-dashboard:fullscreen .tv-current { min-height: 0; flex: 1; margin-top: 1vh; padding: clamp(8px, 1vh, 14px); }
+  .tv-dashboard:fullscreen .tv-next { margin-top: auto; padding-top: 1vh; }
+  .tv-dashboard:fullscreen .tv-footer { padding-top: 1vh; }
+}
+.tv-dashboard:fullscreen .tv-aura { display: none; }
