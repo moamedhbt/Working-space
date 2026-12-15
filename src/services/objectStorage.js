@@ -21,6 +21,13 @@ function createObjectStorage({endpoint,region,bucket,accessKeyId,secretAccessKey
    if(typeof contentType!=='string'||!/^[-\w.+]+\/[-\w.+]+$/.test(contentType))throw new Error('Type de fichier invalide.');
    await client.send(new PutObjectCommand({Bucket:bucket,Key:key,Body:bytes,ContentType:contentType}));
   },
+  // Conditional create avoids overwriting a file if another writer races us.
+  // Must be verified against the target provider before any live migration.
+  async putIfAbsent(key,bytes,contentType='application/octet-stream'){
+   ready();validKey(key);if(!Buffer.isBuffer(bytes)||bytes.length>MAX_BYTES)throw new Error('Fichier invalide ou trop volumineux.');
+   if(typeof contentType!=='string'||!/^[-\w.+]+\/[-\w.+]+$/.test(contentType))throw new Error('Type de fichier invalide.');
+   await client.send(new PutObjectCommand({Bucket:bucket,Key:key,Body:bytes,ContentType:contentType,IfNoneMatch:'*'}));
+  },
   async get(key){
    ready();validKey(key);const result=await client.send(new GetObjectCommand({Bucket:bucket,Key:key}));
    if(!result.Body)throw new Error('Fichier distant vide ou indisponible.');
