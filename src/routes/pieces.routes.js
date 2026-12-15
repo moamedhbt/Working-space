@@ -282,16 +282,22 @@ router.get('/state', auth, (req, res) => {
   analysis.analytics.stopsByCategoryMin = stopsByCat;
   analysis.analytics.openStopsCount = stops.filter(s => s.statut === 'Ouvert').length;
 
+  // Pricing is a Direction-only field; do not rely on the UI to hide it.
+  const visiblePieces = req.user.role === 'directeur' ? pieces : pieces.map(p => {
+    const { prixFinal, prixEstime, ...safe } = p;
+    return {...safe, events:(p.events||[]).map(event => event.eventType === 'cloture' ? {...event, details:''} : event)};
+  });
+  const visibleAudit = req.user.role === 'directeur' ? auditLogs : auditLogs.map(entry => entry.action === 'CLÔTURE' ? {...entry,details:'Dossier clôturé'} : entry);
   res.json({
     currentUser: req.user,
     users,
     machines,
-    pieces,
+    pieces: visiblePieces,
     pannes,
     stops,
     settings,
     maintenanceLogs,
-    auditLogs,
+    auditLogs: visibleAudit,
     conflicts: planningConflicts,
     aiRecommendations: [],
     analytics: analysis.analytics

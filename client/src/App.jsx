@@ -165,6 +165,7 @@ export default function App() {
 
   async function handleLogout() {
     await Promise.race([removeCurrentPush(),new Promise(resolve=>setTimeout(resolve,2000))]);
+    try { await api('/api/logout', 'POST'); } catch {}
     clearAuthToken();setDirectionProposal(null);resetDirectionChats();setUser(null);
   }
 
