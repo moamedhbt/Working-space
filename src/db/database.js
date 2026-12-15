@@ -45,34 +45,10 @@ function tableExists(table) {
   return !!queryOne("SELECT name FROM sqlite_master WHERE type='table' AND name=?", [table]);
 }
 
-function getSettings() {
-  const rows = queryAll('SELECT key, value FROM atelier_settings');
-  const map = {};
-  for (const r of rows) map[r.key] = r.value;
-  let workDays = [0, 1, 2, 3, 4]; // Dimanche -> Jeudi (standard Algérie)
-  try {
-    if (map.workDays) workDays = JSON.parse(map.workDays);
-  } catch {}
-  return {
-    workDays,
-    shiftStart: map.shiftStart || '08:00',
-    shiftEnd: map.shiftEnd || '17:00'
-  };
-}
-
-function saveSettings({ workDays, shiftStart, shiftEnd }) {
-  transaction(() => {
-    if (Array.isArray(workDays)) {
-      runSql('INSERT INTO atelier_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value', ['workDays', JSON.stringify(workDays)]);
-    }
-    if (shiftStart) {
-      runSql('INSERT INTO atelier_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value', ['shiftStart', shiftStart]);
-    }
-    if (shiftEnd) {
-      runSql('INSERT INTO atelier_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value', ['shiftEnd', shiftEnd]);
-    }
-  });
-}
+const {sqliteWorkshopSettings}=require('./workshopSettings');
+const workshopSettings=sqliteWorkshopSettings({queryAll,runSql,transaction});
+function getSettings(){return workshopSettings.get();}
+function saveSettings(settings){return workshopSettings.save(settings);}
 
 const AI_PROVIDERS_META = [
   { id: 'qwen', label: 'Alibaba Qwen Officiel (International / Singapour)', defaultModel: 'qwen3.8-flash', defaultBaseUrl: 'https://dashscope-intl.aliyuncs.com/compatible-mode/v1', note: 'API officielle Alibaba Cloud Model Studio (qwen3.8-flash, qwen3.8-max, qwen-vl-max)' },
