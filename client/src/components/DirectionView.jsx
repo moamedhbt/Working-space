@@ -16,6 +16,7 @@ import CreateOfModal from './CreateOfModal';
 import TimelineModal from './TimelineModal';
 import ChefPlanningTab from './ChefPlanningTab';
 import DirectionAssistant, { AttentionDirection, DirectionMachines } from './DirectionAssistant';
+import OfStepper from './OfStepper';
 
 function statusBadge(statut, urgence) {
   if (statut === 'À valider') return 'bg-purple-500/15 text-purple-300 border-purple-500/40';
@@ -902,6 +903,16 @@ export default function DirectionView({ state, user, reload, activePanel = 'over
             </div>
           </div>
 
+          {nonArchivedPieces.length === 0 && (
+            <section className="rounded-xl border border-cyan-500/30 bg-[#10242e] p-4 text-xs space-y-2" aria-label="Premiers pas">
+              <div className="text-sm font-semibold text-white">Aucun OF pour l’instant — voici le parcours complet</div>
+              <div className="grid sm:grid-cols-3 gap-2 text-slate-200">
+                <div className="rounded-lg bg-[#0B151E] border border-slate-700 p-3"><b className="text-cyan-300">1.</b> <b>+ Nouvelle pièce</b> : créez l’ordre de fabrication (ici, en haut à droite).</div>
+                <div className="rounded-lg bg-[#0B151E] border border-slate-700 p-3"><b className="text-cyan-300">2.</b> <b>Bureau d’études</b> : dessin 3D du plan, puis validation du dossier.</div>
+                <div className="rounded-lg bg-[#0B151E] border border-slate-700 p-3"><b className="text-cyan-300">3.</b> <b>Chef d’atelier</b> : planning (brouillon → publier), puis les opérateurs travaillent.</div>
+              </div>
+            </section>
+          )}
           <section className="grid grid-cols-1 gap-2" aria-label="Accès rapides Direction">
             <button type="button" onClick={onOpenChef} className="text-left rounded-xl border border-cyan-500/30 bg-[#10242e] px-4 py-3 hover:border-cyan-400"><strong className="block text-sm text-white">Outils du chef d’atelier →</strong><span className="block text-xs text-slate-400 mt-1">Alertes, imprévus, matières et bilan du jour</span></button>
           </section>
@@ -1263,6 +1274,7 @@ export default function DirectionView({ state, user, reload, activePanel = 'over
                   </div>
                 </div>
 
+                <OfStepper piece={p} />
                 <div className="text-slate-400 flex flex-wrap gap-x-4 gap-y-1">
                   <span>BE: {p.be.nomFichier || '—'} | Prog: {p.be.programme || '—'} | 3D: {p.be.dessin3d || '—'}</span>
                   <span className="font-mono-num text-slate-300">Qté: {p.quantiteRealisee}/{p.quantitePrevue}{p.quantiteRebut > 0 ? ` (${p.quantiteRebut} rebuts)` : ''}</span>

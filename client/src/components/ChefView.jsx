@@ -10,6 +10,7 @@ import CreateOfModal from './CreateOfModal';
 import TimelineModal from './TimelineModal';
 import OperationInstruction from './OperationInstruction';
 import ChefToday from './ChefToday';
+import OfStepper from './OfStepper';
 import {useWorkshopDialog} from './WorkshopDialog';
 import MaterialSummary from './MaterialSummary';
 
@@ -349,6 +350,7 @@ export default function ChefView({ state, user, reload, search = '' }) {
                     <span className="font-mono-num">Régl. {p.totalReglageMin || 0}m · Total {p.tempsReelMin}/{p.tempsPrevuMin}m</span>
                     {p.quantiteRebut > 0 && <span className="text-red-400 font-mono-num">{p.quantiteRebut} rebut(s)</span>}
                   </div>
+                  <div className="mt-1.5"><OfStepper piece={p} compact /></div>
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
                   <span className={`px-2 py-0.5 rounded-[4px] border text-[11px] whitespace-nowrap ${
