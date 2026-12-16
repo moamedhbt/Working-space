@@ -77,6 +77,11 @@ app.use(express.static(DIST_DIR, {
       res.setHeader('Pragma', 'no-cache');
       res.setHeader('Expires', '0');
     }
+    // Le service worker (notifications) doit toujours être rechargé pour prendre les mises à jour.
+    if (filePath.endsWith('sw.js')) {
+      res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+      res.setHeader('Service-Worker-Allowed', '/');
+    }
   }
 }));
 
