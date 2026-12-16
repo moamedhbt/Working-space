@@ -498,8 +498,11 @@ async function syncPieceFromOperations(pieceId) {
   let totalPrevu = 0;
   for (const o of ops) {
     let planned = o.tempsPrevuMin || 60;
+    // Quantité réellement attendue à cette étape : la quantité de l'OF, sauf si un rebut
+    // à l'étape précédente l'a réduite (quantiteAttendue > 0).
+    const qtyForOp = Number(o.quantiteAttendue) > 0 ? Number(o.quantiteAttendue) : piece.quantitePrevue;
     if (Number(o.tempsUnitaireMin) > 0) {
-      planned = computeOpPlannedMin(o.tempsReglageMin, o.tempsUnitaireMin, piece.quantitePrevue, planned);
+      planned = computeOpPlannedMin(o.tempsReglageMin, o.tempsUnitaireMin, qtyForOp, planned);
       if (planned !== o.tempsPrevuMin) {
         await runSql('UPDATE operations SET tempsprevuMin = ? WHERE id = ?', [planned, o.id]);
         o.tempsPrevuMin = planned;
@@ -621,16 +624,28 @@ async function getEnrichedPieces(whereClause = '', params = []) {
      ORDER BY CASE WHEN s.statut = 'Ouvert' THEN 0 ELSE 1 END, s.createdatms DESC`
   );
 
+  // Date du jour en Algérie (AAAA-MM-JJ) pour repérer une sous-traitance en retard.
+  const todayAlger = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Algiers', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+
   const opsByPiece = new Map();
   for (const op of allOps) {
     if (!opsByPiece.has(op.pieceId)) opsByPiece.set(op.pieceId, []);
+    const isST = !!op.estSousTraitance;
+    const due = String(op.dateRetourPrevue || '').trim();
+    const enRetard = isST && op.statut !== 'Terminée' && /^\d{4}-\d{2}-\d{2}$/.test(due) && due < todayAlger;
+    let retardJours = 0;
+    if (enRetard) retardJours = Math.max(1, Math.round((Date.parse(todayAlger + 'T00:00:00Z') - Date.parse(due + 'T00:00:00Z')) / 86400000));
     opsByPiece.get(op.pieceId).push({
       ...op,
       machine: op.estSousTraitance ? `Sous-traitance (${op.sousTraitant || 'Externe'})` : (op.machine || 'Non affectée'),
       operateur: op.estSousTraitance ? (op.sousTraitant || 'Sous-traitant') : (op.operateur || 'Non affecté'),
       machineActif: op.machineActif === null ? true : !!op.machineActif,
       machineEnPanne: !!op.machineEnPanne,
-      estSousTraitance: !!op.estSousTraitance
+      estSousTraitance: isST,
+      sousTraitanceEnRetard: enRetard,
+      sousTraitanceRetardJours: retardJours,
+      coutSousTraitance: Number(op.coutSousTraitance) || 0,
+      quantiteAttendue: Number(op.quantiteAttendue) || 0
     });
   }
 
@@ -802,7 +817,8 @@ async function seedInitialData() {
       ['m1', 'Tour CNC 1', 'Tournage CNC', 2800, 480, 1, 0, 188.5, 200, 0, '2026-09-01'],
       ['m2', 'Fraiseuse CNC 2', 'Fraisage CNC', 3000, 480, 1, 0, 112.0, 200, 0, '2026-10-05'],
       ['m3', 'Tour Conventionnel', 'Tournage Manuel', 1800, 480, 1, 0, 265.0, 250, 0, '2026-07-15'],
-      ['m4', 'Poste Contrôle Qualité', 'Métrologie / Contrôle', 1500, 480, 1, 0, 45.0, 500, 0, '2026-10-20']
+      ['m4', 'Poste Contrôle Qualité', 'Métrologie / Contrôle', 1500, 480, 1, 0, 45.0, 500, 0, '2026-10-20'],
+      ['m5', 'Scie à ruban', 'Découpage', 1200, 480, 1, 0, 0, 300, 0, new Date().toISOString().slice(0, 10)]
     ];
     for (const m of machines) {
       await runSql(
@@ -869,6 +885,23 @@ async function seedInitialData() {
   });
 }
 
+// Ajoute la scie à ruban au parc des bases déjà en service (une seule fois, si aucun poste « Découpage » n'existe).
+async function ensureSawMachine() {
+  try {
+    const anyMachine = await queryOne('SELECT id FROM machines LIMIT 1');
+    if (!anyMachine) return; // base neuve : le seed initial la crée
+    const saw = await queryOne("SELECT id FROM machines WHERE type ILIKE '%découpage%' OR type ILIKE '%decoupage%' LIMIT 1");
+    if (saw) return;
+    await runSql(
+      'INSERT INTO machines (id, nom, type, tauxhoraire, capacitejourmin, actif, enpanne, heurescompteur, intervalleentretienh, dernierentretienh, dernierentretiendate) VALUES (?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT (id) DO NOTHING',
+      ['m5', 'Scie à ruban', 'Découpage', 1200, 480, 1, 0, 0, 300, 0, new Date().toISOString().slice(0, 10)]
+    );
+    await logAudit({ id: 'system', nom: 'Système', role: 'system' }, 'MACHINE AJOUTÉE', 'Scie à ruban (Découpage) — ajoutée au parc automatiquement');
+  } catch (e) {
+    console.warn('Scie à ruban non ajoutée :', e.message);
+  }
+}
+
 async function initDB() {
   const started = Date.now();
   await pgcore.initPool();
@@ -879,6 +912,7 @@ async function initDB() {
   await createSchema();
   console.log('PostgreSQL : schéma vérifié.');
   await seedInitialData();
+  await ensureSawMachine();
   const pieces = await queryAll('SELECT id FROM pieces');
   for (const p of pieces) {
     await syncPieceFromOperations(p.id);

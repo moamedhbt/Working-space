@@ -112,5 +112,7 @@
  "piecearchived": "pieceArchived",
  "piecenom": "pieceNom",
  "piecestatut": "pieceStatut",
- "uploadernom": "uploaderNom"
+ "uploadernom": "uploaderNom",
+ "coutsoustraitance": "coutSousTraitance",
+ "quantiteattendue": "quantiteAttendue"
 }

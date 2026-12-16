@@ -388,10 +388,15 @@ export default function OperateurView({ state, user, reload }) {
                 Matière non disponible — en attente validation achat Direction.
               </div>
             )}
+            {!op.estSousTraitance && op.quantiteAttendue > 0 && op.quantiteAttendue < p.quantitePrevue && (
+              <div className="p-2 rounded bg-amber-500/10 border border-amber-500/40 text-[11px] text-amber-200">
+                Rebut à l’étape précédente : produisez {op.quantiteAttendue} pièce(s) bonne(s) (au lieu de {p.quantitePrevue}).
+              </div>
+            )}
 
             <div className="flex items-center gap-4">
               <div className="w-16 h-16 shrink-0 rounded-full border-4 border-[#1E2A38] flex flex-col items-center justify-center font-mono-num">
-                <span className="text-xs font-bold text-[#22D3EE]">{op.quantiteBonne}/{p.quantitePrevue}</span>
+                <span className="text-xs font-bold text-[#22D3EE]">{op.quantiteBonne}/{op.quantiteAttendue>0?op.quantiteAttendue:p.quantitePrevue}</span>
                 {op.quantiteRebut > 0 && (
                   <span className="text-[9px] text-red-400">{op.quantiteRebut} reb.</span>
                 )}
@@ -542,7 +547,7 @@ export default function OperateurView({ state, user, reload }) {
                   <div className="grid grid-cols-2 gap-2 text-xs">
                     <div>
                       <label className="text-[10px] text-slate-400">Qté bonne finale</label>
-                      <input name="qteBonne" type="number" min="0" defaultValue={p.quantitePrevue} className="w-full mt-1 p-2 rounded-[6px] bg-[#0B0F14] border border-[#1E2A38] font-mono-num text-white" />
+                      <input name="qteBonne" type="number" min="0" defaultValue={op.quantiteAttendue>0?op.quantiteAttendue:p.quantitePrevue} className="w-full mt-1 p-2 rounded-[6px] bg-[#0B0F14] border border-[#1E2A38] font-mono-num text-white" />
                     </div>
                     <div>
                       <label className="text-[10px] text-red-400">Qté rebut (NC)</label>

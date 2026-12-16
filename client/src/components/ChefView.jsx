@@ -177,6 +177,7 @@ export default function ChefView({ state, user, reload, search = '' }) {
         sousTraitant: form.sousTraitant || '',
         dateEnvoi: form.dateEnvoi || '',
         dateRetourPrevue: form.dateRetourPrevue || '',
+        coutSousTraitance: form.estSousTraitance ? Math.max(0, Number(form.coutSousTraitance) || 0) : 0,
         machineId: form.machineId || piece.machineId || activeMachines[0]?.id,
         machineTypeRequis: form.machineTypeRequis || '',
         operateurId: form.operateurId || piece.operateurId || operators[0]?.id,
@@ -184,7 +185,7 @@ export default function ChefView({ state, user, reload, search = '' }) {
         tempsUnitaireMin: Number(form.tempsUnitaireMin ?? 0),
         tempsPrevuMin: Number(form.tempsPrevuMin ?? 60)
       });
-      setNewOpByPiece(prev => ({ ...prev, [pieceId]: { libelle: '', tempsReglageMin: 15, tempsUnitaireMin: 0, tempsPrevuMin: 60, estSousTraitance: false } }));
+      setNewOpByPiece(prev => ({ ...prev, [pieceId]: { libelle: '', tempsReglageMin: 15, tempsUnitaireMin: 0, tempsPrevuMin: 60, estSousTraitance: false, coutSousTraitance: '' } }));
       showToast(`Opération ajoutée à la gamme de ${pieceId}.`);
       reload();
     } catch (e) {
@@ -196,7 +197,7 @@ export default function ChefView({ state, user, reload, search = '' }) {
     const piece = state.pieces.find(p => (p.operations || []).some(o => o.id === opId));
     const op = piece?.operations.find(o => o.id === opId);
     const [field, value] = Object.entries(payload)[0];
-    const label = {machineId:'Machine', operateurId:'Opérateur', machineTypeRequis:'Choix machine', tempsReglageMin:'Temps de réglage', tempsUnitaireMin:'Temps unitaire'}[field] || field;
+    const label = {machineId:'Machine', operateurId:'Opérateur', machineTypeRequis:'Choix machine', tempsReglageMin:'Temps de réglage', tempsUnitaireMin:'Temps unitaire', coutSousTraitance:'Coût de sous-traitance (DZD)'}[field] || field;
     const describe = v => field === 'machineId' ? (state.machines.find(m => m.id === v)?.nom || v || '—') : field === 'operateurId' ? (state.users.find(u => u.id === v)?.nom || v || '—') : field === 'machineTypeRequis' ? (v ? `Auto · ${v}` : 'Machine imposée') : `${v ?? 0} min`;
     if (!await ask(`${piece?.id || 'OF'} · ${op?.libelle || 'Opération'}\n${label} : ${describe(op?.[field])} → ${describe(value)}\n\nCette modification est immédiate : elle retire la validation chef et le planning publié de cet OF. Revalidez, puis recalculez et publiez le planning pour voir les dates et les autres OF touchés. Continuer ?`)) { if (input) input.value = op?.[field] ?? 0; return; }
     try {
@@ -210,10 +211,19 @@ export default function ChefView({ state, user, reload, search = '' }) {
   }
 
   async function completeSubcontract(op, piece) {
-    const raw = await ask(`Quantité bonne reçue pour ${op.libelle} ?`, {title:'Retour de sous-traitance',defaultValue:String(piece.quantitePrevue || 1),confirmLabel:'Enregistrer'});
+    const raw = await ask(`Quantité bonne reçue pour ${op.libelle} ?`, {title:'Retour de sous-traitance',defaultValue:String(op.quantiteAttendue>0?op.quantiteAttendue:(piece.quantitePrevue || 1)),confirmLabel:'Continuer'});
     if (raw === null) return;
     if (!/^\d+$/.test(raw.trim())) return showToast('Saisissez une quantité entière positive.', 'err');
-    try { await api(`/api/operations/${op.id}/finish`, 'POST', {quantiteBonne:Number(raw)}); showToast('Retour de sous-traitance enregistré.'); reload(); }
+    const cout = await ask(`Coût de cette sous-traitance en DZD (${op.sousTraitant||'sous-traitant'}) ?\nLaisser vide ou 0 si le coût n'est pas connu.`,{title:'Coût de sous-traitance',defaultValue:String(op.coutSousTraitance||0),confirmLabel:'Enregistrer'});
+    if (cout === null) return;
+    const coutNum = Math.max(0, Number(String(cout).replace(',','.')) || 0);
+    try {
+      const res = await api(`/api/operations/${op.id}/finish`, 'POST', {quantiteBonne:Number(raw), coutSousTraitance:coutNum});
+      let msg = `Retour de sous-traitance enregistré${coutNum>0?` · coût ${coutNum.toLocaleString('fr-FR')} DZD`:''}.`;
+      if (res && res.nextOperationQuantiteAttendue !== null && res.nextOperationQuantiteAttendue !== undefined) msg += ` Rebuts répercutés : l’étape « ${res.nextOperationLibelle} » attend maintenant ${res.nextOperationQuantiteAttendue} pièce(s).`;
+      showToast(msg);
+      reload();
+    }
     catch(e) { showToast(e.message, 'err'); }
   }
 
@@ -421,9 +431,11 @@ export default function ChefView({ state, user, reload, search = '' }) {
                             </div>
                             <div className="text-[10px] text-slate-400 font-mono-num mt-0.5">
                               {op.estSousTraitance
-                                ? `Sous-traitant : ${op.sousTraitant || 'Externe'} (${op.dateEnvoi || '—'} → ${op.dateRetourPrevue || '—'})`
-                                : `Régl. ${op.tempsReglageMin || 0}m + ${op.tempsUnitaireMin > 0 ? `${p.quantitePrevue}×${op.tempsUnitaireMin}m` : 'fixe'} = ${op.tempsPrevuMin}m`}
+                                ? `Sous-traitant : ${op.sousTraitant || 'Externe'} (${op.dateEnvoi || '—'} → ${op.dateRetourPrevue || '—'})${Number(op.coutSousTraitance||0)>0?` · coût ${Number(op.coutSousTraitance).toLocaleString('fr-FR')} DZD`:''}`
+                                : `Régl. ${op.tempsReglageMin || 0}m + ${op.tempsUnitaireMin > 0 ? `${(op.quantiteAttendue>0?op.quantiteAttendue:p.quantitePrevue)}×${op.tempsUnitaireMin}m` : 'fixe'} = ${op.tempsPrevuMin}m`}
                             </div>
+                            {op.sousTraitanceEnRetard && op.statut !== 'Terminée' && <div className="text-[10px] text-amber-300 font-semibold mt-0.5">⏰ Retard de sous-traitance : {op.sousTraitanceRetardJours} jour(s) (retour prévu {op.dateRetourPrevue})</div>}
+                            {!op.estSousTraitance && op.quantiteAttendue > 0 && op.quantiteAttendue < p.quantitePrevue && <div className="text-[10px] text-amber-300 mt-0.5">Rebut à l’étape précédente : cette étape attend {op.quantiteAttendue} pièce(s) bonne(s) au lieu de {p.quantitePrevue}</div>}
                           </div>
 
                           {!op.estSousTraitance ? (
@@ -592,6 +604,16 @@ export default function ChefView({ state, user, reload, search = '' }) {
                                 title="Date retour prévue"
                                 value={newOp.dateRetourPrevue || ''}
                                 onChange={e => setNewOpByPiece(prev => ({ ...prev, [p.id]: { ...newOp, dateRetourPrevue: e.target.value } }))}
+                                className="sm:col-span-2 p-1.5 rounded bg-[#111821] border border-[#1E2A38] font-mono-num"
+                              />
+                              <input
+                                type="number"
+                                min="0"
+                                placeholder="Coût (DZD)"
+                                title="Coût de sous-traitance (DZD)"
+                                aria-label="Coût de sous-traitance nouvelle étape (DZD)"
+                                value={newOp.coutSousTraitance || ''}
+                                onChange={e => setNewOpByPiece(prev => ({ ...prev, [p.id]: { ...newOp, coutSousTraitance: e.target.value } }))}
                                 className="sm:col-span-2 p-1.5 rounded bg-[#111821] border border-[#1E2A38] font-mono-num"
                               />
                             </>

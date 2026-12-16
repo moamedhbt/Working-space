@@ -77,6 +77,29 @@ async function incrementMachineHours(machineId, minutes) {
   await runSql('UPDATE machines SET heuresCompteur = COALESCE(heuresCompteur, 0) + ? WHERE id = ?', [deltaH, machineId]);
 }
 
+// ---------- Répercussion des rebuts sur l'étape suivante ----------
+// Quand une étape se termine avec trop peu de pièces bonnes, l'étape suivante ne doit
+// plus attendre la quantité d'origine : elle attend le nombre réel de pièces bonnes.
+// (Le temps prévu d'une étape « réglage + N × unitaire » est recalculé en conséquence ;
+//  un temps fixe saisi à la main n'est pas touché.)
+async function cascadeShortfallAfterFinish(pieceId, finishedOp, qBonne) {
+  const piece = await queryOne('SELECT * FROM pieces WHERE id = ?', [pieceId]);
+  if (!piece) return { shortfall: 0, next: null };
+  const prevQty = Number(piece.quantitePrevue) || 0;
+  const shortfall = Math.max(0, prevQty - Math.max(0, Number(qBonne) || 0));
+  if (shortfall <= 0) return { shortfall: 0, next: null };
+  const nextOp = await queryOne(
+    'SELECT * FROM operations WHERE pieceId = ? AND (ordre > ? OR (ordre = ? AND rowid > (SELECT rowid FROM operations WHERE id = ?))) ORDER BY ordre, rowid LIMIT 1',
+    [pieceId, finishedOp.ordre, finishedOp.ordre, finishedOp.id]
+  );
+  if (!nextOp) return { shortfall, next: null };
+  let newPlanned = nextOp.tempsPrevuMin;
+  if (Number(nextOp.tempsUnitaireMin) > 0) {
+    newPlanned = computeOpPlannedMin(nextOp.tempsReglageMin, nextOp.tempsUnitaireMin, qBonne, nextOp.tempsPrevuMin);
+  }
+  return { shortfall, next: nextOp, newPlanned, nextQty: Math.max(0, Number(qBonne) || 0) };
+}
+
 async function runOperationAction(op, piece, action, body, reqUser) {
   const b = body || {};
   const canOperate = ['directeur', 'chef'].includes(reqUser.role) || op.operateurId === reqUser.id;
@@ -209,14 +232,20 @@ async function runOperationAction(op, piece, action, body, reqUser) {
     const qRebut = Math.max(0, parseInt(b.quantiteRebut ?? 0, 10) || 0);
     const motifRebut = (b.motifRebut || '').trim();
     const photoFin = b.photoUrl || op.photoFin || 'ok';
+    // Coût de sous-traitance (DZD) : facultatif, saisi au retour de la pièce.
+    const coutSousTraitance = op.estSousTraitance
+      ? (b.coutSousTraitance !== undefined && b.coutSousTraitance !== null && b.coutSousTraitance !== ''
+          ? Math.max(0, Number(b.coutSousTraitance) || 0)
+          : (Number(op.coutSousTraitance) || 0))
+      : (Number(op.coutSousTraitance) || 0);
 
     await transaction(async () => {
       await runSql(
         `UPDATE operations
          SET statut = 'Terminée', tempsReelMin = ?, startedAt = 0,
-             quantiteBonne = ?, quantiteRebut = ?, motifRebut = ?, photoFin = ?
+             quantiteBonne = ?, quantiteRebut = ?, motifRebut = ?, photoFin = ?, coutSousTraitance = ?
          WHERE id = ?`,
-        [finalMins, qBonne, qRebut, motifRebut, photoFin, op.id]
+        [finalMins, qBonne, qRebut, motifRebut, photoFin, coutSousTraitance, op.id]
       );
       await incrementMachineHours(op.machineId, addMin > 0 ? addMin : (op.tempsReelMin === 0 ? finalMins : 0));
       if (photoFin && photoFin !== 'ok') {
@@ -238,9 +267,39 @@ async function runOperationAction(op, piece, action, body, reqUser) {
       reqUser,
       'op_terminee',
       `Opération terminée : ${op.libelle}`,
-      `${qBonne} bonnes${qRebut > 0 ? `, ${qRebut} rebuts (${motifRebut || '—'})` : ''} · ${finalMins} min`
+      `${qBonne} bonnes${qRebut > 0 ? `, ${qRebut} rebuts (${motifRebut || '—'})` : ''} · ${finalMins} min${op.estSousTraitance && coutSousTraitance > 0 ? ` · coût sous-traitance ${coutSousTraitance} DZD` : ''}`
     );
-    return { status: 200, ok: true, tempsReelMin: finalMins };
+
+    // Répercussion des rebuts : l'étape suivante attend les pièces réellement bonnes.
+    let cascade = { shortfall: 0, next: null };
+    try {
+      cascade = await cascadeShortfallAfterFinish(piece.id, op, qBonne);
+      if (cascade.next) {
+        await transaction(async () => {
+          await runSql('UPDATE operations SET quantiteAttendue = ? WHERE id = ?', [cascade.nextQty, cascade.next.id]);
+          if (Number(cascade.next.tempsUnitaireMin) > 0 && Number.isFinite(Number(cascade.newPlanned)) && Number(cascade.newPlanned) !== Number(cascade.next.tempsPrevuMin)) {
+            await runSql('UPDATE operations SET tempsPrevuMin = ? WHERE id = ?', [cascade.newPlanned, cascade.next.id]);
+          }
+          await syncPieceFromOperations(piece.id);
+        });
+        await logPieceEvent(
+          piece.id,
+          reqUser,
+          'rebut_report',
+          `Rebut répercuté sur l'étape suivante : ${cascade.next.libelle}`,
+          `${cascade.nextQty} pièce(s) bonne(s) au lieu de ${Number(piece.quantitePrevue) || 0} — l'étape suivante attend ${cascade.nextQty} pièce(s)`
+        );
+      }
+    } catch (e) {
+      console.warn('Répercussion des rebuts non appliquée :', e.message);
+    }
+
+    return {
+      status: 200, ok: true, tempsReelMin: finalMins,
+      nextOperationQuantiteAttendue: cascade.next ? cascade.nextQty : null,
+      nextOperationLibelle: cascade.next ? cascade.next.libelle : null,
+      shortfall: cascade.shortfall || 0
+    };
   }
 
   return { status: 404, error: 'Action opération inconnue' };
@@ -1030,19 +1089,20 @@ router.post('/pieces/:id/operations', auth, requireRole('directeur', 'chef'), as
     : (diffMin > 0 ? diffMin : Math.max(5, parseInt(b.tempsPrevuMin || 60, 10) || 60));
 
   const opId = `op_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
+  const coutSousTraitance = estSousTraitance ? Math.max(0, Number(b.coutSousTraitance) || 0) : 0;
 
   await transaction(async () => {
     await runSql(
       `INSERT INTO operations (
         id, pieceId, ordre, libelle, machineId, operateurId, machineTypeRequis,
         tempsReglageMin, tempsUnitaireMin, tempsPrevuMin, statut,
-        debutStr, finStr, datePlanifiee, estSousTraitance, sousTraitant, dateEnvoi, dateRetourPrevue
-      ) VALUES (?,?,?,?,?,?,?,?,?,?,'En attente',?,?,?,?,?,?,?)`,
+        debutStr, finStr, datePlanifiee, estSousTraitance, sousTraitant, dateEnvoi, dateRetourPrevue, coutSousTraitance
+      ) VALUES (?,?,?,?,?,?,?,?,?,?,'En attente',?,?,?,?,?,?,?,?)`,
       [
         opId, id, ordre, libelle, machineId, operateurId, machineTypeRequis,
         tempsReglageMin, tempsUnitaireMin, tempsPrevuMin,
         b.debutStr || '', b.finStr || '', b.datePlanifiee || '',
-        estSousTraitance, (b.sousTraitant || '').trim(), b.dateEnvoi || '', b.dateRetourPrevue || ''
+        estSousTraitance, (b.sousTraitant || '').trim(), b.dateEnvoi || '', b.dateRetourPrevue || '', coutSousTraitance
       ]
     );
     await runSql('UPDATE pieces SET planningValide = 0, chefValide = 0 WHERE id = ?', [id]);
@@ -1109,6 +1169,12 @@ router.put('/operations/:opId', auth, requireRole('directeur', 'chef'), async (r
   const sousTraitant = b.sousTraitant !== undefined ? String(b.sousTraitant).trim() : (op.sousTraitant || '');
   const dateEnvoi = b.dateEnvoi !== undefined ? b.dateEnvoi : (op.dateEnvoi || '');
   const dateRetourPrevue = b.dateRetourPrevue !== undefined ? b.dateRetourPrevue : (op.dateRetourPrevue || '');
+  const coutSousTraitance = estSousTraitance
+    ? (b.coutSousTraitance !== undefined && b.coutSousTraitance !== null && b.coutSousTraitance !== '' ? Math.max(0, Number(b.coutSousTraitance) || 0) : (Number(op.coutSousTraitance) || 0))
+    : 0;
+
+  // Un simple coût de sous-traitance ne change pas la gamme : on ne retire pas les validations.
+  const onlyCost = Object.keys(b).length > 0 && Object.keys(b).every(k => k === 'coutSousTraitance');
 
   await transaction(async () => {
     await runSql(
@@ -1116,16 +1182,16 @@ router.put('/operations/:opId', auth, requireRole('directeur', 'chef'), async (r
        SET libelle = ?, ordre = ?, machineId = ?, operateurId = ?, machineTypeRequis = ?,
            tempsReglageMin = ?, tempsUnitaireMin = ?, tempsPrevuMin = ?,
            debutStr = ?, finStr = ?, datePlanifiee = ?,
-           estSousTraitance = ?, sousTraitant = ?, dateEnvoi = ?, dateRetourPrevue = ?
+           estSousTraitance = ?, sousTraitant = ?, dateEnvoi = ?, dateRetourPrevue = ?, coutSousTraitance = ?
        WHERE id = ?`,
       [
         libelle, ordre, machineId, operateurId, machineTypeRequis,
         tempsReglageMin, tempsUnitaireMin, tempsPrevuMin,
         debutStr, finStr, datePlanifiee,
-        estSousTraitance, sousTraitant, dateEnvoi, dateRetourPrevue, opId
+        estSousTraitance, sousTraitant, dateEnvoi, dateRetourPrevue, coutSousTraitance, opId
       ]
     );
-    await runSql('UPDATE pieces SET planningValide = 0, chefValide = 0 WHERE id = ?', [op.pieceId]);
+    if (!onlyCost) await runSql('UPDATE pieces SET planningValide = 0, chefValide = 0 WHERE id = ?', [op.pieceId]);
     await syncPieceFromOperations(op.pieceId);
   });
 
