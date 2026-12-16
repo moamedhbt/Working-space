@@ -14,7 +14,7 @@ const ROOT = path.join(__dirname, '..');
 async function startServer({ dataDir, port, extraEnv = {} }) {
   const child = spawn(process.execPath, ['src/server.js'], {
     cwd: ROOT,
-    env: { ...process.env, DATA_DIR: dataDir, PORT: String(port), APP_SECRET: 'local-test-secret-not-for-production', ...extraEnv },
+    env: { ...process.env, SEED_DEMO_DATA: '1', DATA_DIR: dataDir, PORT: String(port), APP_SECRET: 'local-test-secret-not-for-production', ...extraEnv },
     stdio: 'ignore'
   });
   const base = `http://127.0.0.1:${port}`;

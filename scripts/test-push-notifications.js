@@ -9,6 +9,7 @@ const { createTestDb, dropTestDb } = require('./test-db-pg');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-push-test-'));
 process.env.DATA_DIR = tmp;
 process.env.DATABASE_ALLOW_LOCAL = '1';
+process.env.SEED_DEMO_DATA = '1';
 
 const db = require('../src/db/database');
 const webpush = require('web-push');

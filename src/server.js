@@ -11,12 +11,22 @@ const planningRoutes = require('./routes/planning.routes');
 const adminRoutes = require('./routes/admin.routes');
 const pushRoutes = require('./routes/push.routes');
 const {manager:githubBackup}=require('./services/githubAutoBackup');
+const {auth,requireRole}=require('./middleware/auth');
 
 const PORT = process.env.PORT || 3000;
 const app = express();
 
 app.use(express.json({ limit: '25mb' }));
-app.use('/uploads', express.static(UPLOADS_DIR));
+// Files are private to an authenticated account; TV-only accounts have no file access.
+app.use('/uploads', (req, res, next) => {
+  if (!req.headers.authorization) {
+    const pair = String(req.headers.cookie || '').split(';').map(x => x.trim()).find(x => x.startsWith('atelier_media='));
+    if (pair) req.headers.authorization = `Bearer ${decodeURIComponent(pair.slice('atelier_media='.length))}`;
+  }
+  res.set('Cache-Control', 'private, no-store');
+  res.set('X-Content-Type-Options', 'nosniff');
+  next();
+}, auth, requireRole('directeur', 'chef', 'be', 'operateur'), express.static(UPLOADS_DIR, { fallthrough: false }));
 
 // Serve OpenCASCADE WASM gzip-compressed (7.3 MB instead of 22.9 MB!) with immutable cache headers
 let cachedWasmGzPath = null;

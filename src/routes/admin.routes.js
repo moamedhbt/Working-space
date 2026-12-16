@@ -402,7 +402,7 @@ router.get('/admin/download-db', auth, requireRole('directeur'), async (req, res
   }
 });
 
-router.get('/admin/export-history', auth, requireRole('directeur', 'chef'), async (req, res) => {
+router.get('/admin/export-history', auth, requireRole('directeur'), async (req, res) => {
   const payload = {
     exportedAt: new Date().toISOString(),
     exportedBy: req.user.nom,

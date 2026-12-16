@@ -1,0 +1,91 @@
+// Historique des conversations Direction : privé au directeur, sauvegardé via l'assistant IA,
+// texte seul (pas de rejeu d'anciennes validations). PostgreSQL temporaire isolé.
+// Prérequis : PG_ADMIN_URL
+const { spawn } = require('child_process');
+const http = require('http');
+const path = require('path');
+const assert = require('assert');
+const { Client } = require('pg');
+const { createTestDb, dropTestDb, envFor } = require('./test-db-pg');
+
+(async () => {
+  let testDb, sql, proc, fake;
+  try {
+    testDb = await createTestDb('atelier_dirconv');
+    // Faux fournisseur IA compatible OpenAI
+    fake = http.createServer((req, res) => {
+      let body = '';
+      req.on('data', c => body += c);
+      req.on('end', () => {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ answer: 'Réponse de test.', action: 'none' }) }, finish_reason: 'stop' }] }));
+      });
+    });
+    await new Promise(r => fake.listen(0, '127.0.0.1', r));
+    const port = 3533, base = `http://127.0.0.1:${port}`;
+    proc = spawn(process.execPath, ['src/server.js'], {
+      cwd: path.join(__dirname, '..'),
+      env: { ...process.env, ...envFor(testDb.url), PORT: String(port) },
+      stdio: 'ignore'
+    });
+    let ready = false;
+    for (let i = 0; i < 100; i++) { try { if ((await fetch(base + '/api/tv')).ok) { ready = true; break; } } catch {} await new Promise(r => setTimeout(r, 100)); }
+    assert(ready, 'serveur indisponible');
+    sql = new Client({ connectionString: testDb.url });
+    await sql.connect();
+
+    async function login(username) {
+      const r = await fetch(base + '/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username, password: '1234' }) });
+      return (await r.json()).token;
+    }
+    const dir = await login('directeur'), chef = await login('chef');
+    const get = (url, token) => fetch(base + url, { headers: { Authorization: `Bearer ${token}` } });
+
+    // 1. Route réservée au directeur
+    assert.equal((await get('/api/direction/conversations', chef)).status, 403);
+    // 2. Liste initialement vide
+    let r = await get('/api/direction/conversations', dir);
+    assert.equal(r.status, 200);
+    assert.deepStrictEqual((await r.json()).chats, []);
+
+    // 3. Identifiant de conversation invalide rejeté avant tout appel IA
+    r = await fetch(base + '/api/direction/assistant', {
+      method: 'POST', headers: { Authorization: `Bearer ${dir}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ question: 'Bonjour', conversationId: '../evil' })
+    });
+    assert.equal(r.status, 400);
+
+    // 4. Configurer le fournisseur IA factice puis poser une question avec conversationId
+    r = await fetch(base + '/api/admin/ai-settings', {
+      method: 'PUT', headers: { Authorization: `Bearer ${dir}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ provider: 'custom', baseUrl: `http://127.0.0.1:${fake.address().port}`, model: 'mock' })
+    });
+    assert.equal(r.status, 200);
+    const convId = 'conv_test_' + Date.now();
+    r = await fetch(base + '/api/direction/assistant', {
+      method: 'POST', headers: { Authorization: `Bearer ${dir}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ question: 'Quel est l’état de l’atelier ?', conversationId: convId })
+    });
+    assert.equal(r.status, 200);
+    const answer = await r.json();
+    assert.equal(answer.conversationSaved, true);
+
+    // 5. La conversation est relue avec les 2 messages (question + réponse) et le texte seul
+    const chats = (await (await get('/api/direction/conversations', dir)).json()).chats;
+    assert.equal(chats.length, 1);
+    assert.equal(chats[0].id, convId);
+    assert.deepStrictEqual(chats[0].messages.map(m => m.role), ['user', 'assistant']);
+    assert.equal(chats[0].messages[0].text, 'Quel est l’état de l’atelier ?');
+    assert.equal(chats[0].messages[1].text, 'Réponse de test.');
+    // Aucune colonne d'action historique stockée (pas de rejeu de validation)
+    const cols = (await sql.query("SELECT column_name FROM information_schema.columns WHERE table_name='direction_conversation_messages'")).rows.map(x => x.column_name);
+    assert.ok(!cols.some(c => /action|proposal|approval/.test(c)), 'aucune donnée d’action historique ne doit être stockée');
+
+    console.log('✅ Conversations Direction : réservées au directeur, sauvegarde texte seul et relecture.');
+  } finally {
+    if (proc) { const done = new Promise(r => proc.once('exit', r)); proc.kill('SIGTERM'); await done; }
+    if (fake) await new Promise(r => fake.close(r));
+    try { if (sql) await sql.end(); } catch {}
+    try { await dropTestDb(testDb && testDb.name); } catch {}
+  }
+})().catch(e => { console.error(e); process.exitCode = 1; });

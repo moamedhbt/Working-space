@@ -42,7 +42,7 @@ async function run() {
   testDb = await createTestDb('atelier_smoke');
   const proc = spawn('node', ['src/server.js'], {
     cwd: path.join(__dirname, '..'),
-    env: { ...process.env, ...envFor(testDb.url), PORT: String(PORT) },
+    env: { ...process.env, ...envFor(testDb.url), PORT: String(PORT), SEED_DEMO_DATA: '1' },
     stdio: ['ignore', 'pipe', 'pipe']
   });
 

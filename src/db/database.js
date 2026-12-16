@@ -414,14 +414,14 @@ const BACKUP_TABLES = [
   'pannes', 'maintenance_logs', 'piece_events', 'operation_stops', 'audit_logs',
   'planning_drafts', 'planning_published_segments', 'material_estimates', 'planning_unavailability',
   'trs_records', 'trs_record_batches', 'ai_daily_usage', 'ai_user_limits',
-  'web_push_keys', 'web_push_subscriptions'
+  'web_push_keys', 'web_push_subscriptions', 'direction_conversations', 'direction_conversation_messages'
 ];
 const RESTORE_ORDER = [
   'users', 'machines', 'atelier_settings', 'sequences', 'pieces', 'operations', 'be_files',
   'pannes', 'maintenance_logs', 'piece_events', 'operation_stops', 'audit_logs',
   'planning_drafts', 'planning_published_segments', 'material_estimates', 'planning_unavailability',
   'trs_records', 'trs_record_batches', 'ai_daily_usage', 'ai_user_limits',
-  'web_push_keys', 'web_push_subscriptions'
+  'web_push_keys', 'web_push_subscriptions', 'direction_conversations', 'direction_conversation_messages'
 ];
 
 async function backupDB(tag = 'auto') {
@@ -480,6 +480,8 @@ async function restoreDBFromBuffer(buffer) {
       }
     }
   });
+  // Messages Direction restaurés avec seq explicite : recaler l'identité pour les prochains ajouts.
+  await runSql("SELECT setval(pg_get_serial_sequence('direction_conversation_messages','seq'), COALESCE((SELECT MAX(seq) FROM direction_conversation_messages), 1), true)").catch(() => {});
 }
 
 // ---------- Synchronisation pièce <- opérations ----------
@@ -811,6 +813,10 @@ async function seedInitialData() {
       await runSql('INSERT INTO atelier_settings ("key", value) VALUES (?, ?) ON CONFLICT ("key") DO NOTHING', ['shiftStart', '08:00']);
       await runSql('INSERT INTO atelier_settings ("key", value) VALUES (?, ?) ON CONFLICT ("key") DO NOTHING', ['shiftEnd', '17:00']);
     }
+
+    // Demo orders are created only for isolated development/test fixtures.
+    // Never delete existing data: this only affects the first initialization.
+    if (process.env.SEED_DEMO_DATA !== '1') return;
 
     const nowStr = new Date().toLocaleString('fr-FR');
     const today = new Date().toISOString().slice(0, 10);

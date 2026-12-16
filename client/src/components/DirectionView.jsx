@@ -1,3 +1,4 @@
+import DirectionDailySummary from './DirectionDailySummary';
 import AiUsagePanel from './AiUsagePanel';
 import TrsRecords from './TrsRecords';
 import React, { useState, useEffect } from 'react';
@@ -34,7 +35,7 @@ function nowLinePercent() {
   return Math.max(0, Math.min(100, ((mins - start) / (end - start)) * 100));
 }
 
-export default function DirectionView({ state, user, reload, activePanel = 'overview', search = '', onOpenPlanning, onOpenTokens, onOpenChef, directionProposal, onDirectionProposal, directionMessages, setDirectionMessages }) {
+export default function DirectionView({ state, user, reload, activePanel = 'overview', search = '', onOpenPlanning, onOpenTokens, onOpenChef, directionProposal, onDirectionProposal, directionMessages, setDirectionMessages, directionChats, directionChatId, directionChatsLoading, directionChatsError, onSelectDirectionChat, onNewDirectionChat }) {
   const activeMachines = state.machines.filter(m => m.actif);
   const operators = state.users.filter(u => u.role === 'operateur' && u.actif !== 0);
 
@@ -815,6 +816,8 @@ export default function DirectionView({ state, user, reload, activePanel = 'over
             <button type="button" onClick={onOpenTokens} className="text-left rounded-xl border border-purple-500/30 bg-[#1c192c] px-4 py-3 hover:border-purple-400"><strong className="block text-sm text-white">Consommation & limites IA →</strong><span className="block text-xs text-slate-400 mt-1">Tokens et limite quotidienne par utilisateur</span></button>
           </section>
 
+          <DirectionDailySummary state={state} onOpenPiece={setTimelinePiece} onOpenChef={onOpenChef} />
+
           {/* OFS EN ATTENTE DE VALIDATION DIRECTION (CRÉÉS PAR CHEF OU BE) */}
           {state.pieces.filter(p => p.statut === 'À valider').length > 0 && (
             <div className="p-4 rounded-[6px] bg-purple-500/15 border border-purple-500/40 space-y-2.5 text-xs">
@@ -861,7 +864,7 @@ export default function DirectionView({ state, user, reload, activePanel = 'over
             ))}
           </div>
 
-          <DirectionAssistant messages={directionMessages} setMessages={setDirectionMessages} reload={reload} state={state} onOpenPiece={setTimelinePiece} onOpenPlanning={onOpenPlanning} onShowProposal={onDirectionProposal} />
+          <DirectionAssistant messages={directionMessages} setMessages={setDirectionMessages} chats={directionChats} chatId={directionChatId} chatsLoading={directionChatsLoading} chatsError={directionChatsError} onSelectChat={onSelectDirectionChat} onNewChat={onNewDirectionChat} reload={reload} state={state} onOpenPiece={setTimelinePiece} onOpenPlanning={onOpenPlanning} onShowProposal={onDirectionProposal} />
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
             <div className="lg:col-span-2 min-w-0"><DirectionMachines onOpenPlanning={onOpenPlanning}/></div>
             <AttentionDirection state={state} onOpenPlanning={onOpenPlanning} onOpenChef={onOpenChef} onOpenPiece={setTimelinePiece}/>
@@ -940,7 +943,7 @@ export default function DirectionView({ state, user, reload, activePanel = 'over
             </div>
           </div>
 
-          <DirectionAssistant messages={directionMessages} setMessages={setDirectionMessages} reload={reload} state={state} onOpenPiece={setTimelinePiece} onOpenPlanning={onOpenPlanning} onShowProposal={onDirectionProposal} />
+          <DirectionAssistant messages={directionMessages} setMessages={setDirectionMessages} chats={directionChats} chatId={directionChatId} chatsLoading={directionChatsLoading} chatsError={directionChatsError} onSelectChat={onSelectDirectionChat} onNewChat={onNewDirectionChat} reload={reload} state={state} onOpenPiece={setTimelinePiece} onOpenPlanning={onOpenPlanning} onShowProposal={onDirectionProposal} />
           <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-100">Les totaux mélangent les données enregistrées sur toutes les périodes. La charge compare les opérations ouvertes à une capacité journalière ; ce n’est pas une charge du jour. Les écarts prévu/réel ne mesurent pas à eux seuls la performance d’une personne.</div>
           <TrsRecords machines={state.machines} />
           {/* 5 TRS & SETUP KPIS */}
@@ -1241,10 +1244,7 @@ export default function DirectionView({ state, user, reload, activePanel = 'over
         </div>
       )}
 
-      {activePanel === 'tokens' && <AiUsagePanel />}
-
-      {/* PANEL 6: ADMIN */}
-      {activePanel === 'admin' && (
+      {activePanel === 'tokens' && (
         <div className="space-y-4">
           <AiUsagePanel />
           {/* MULTI-PROVIDER AI VAULT CARD (DIRECTEUR ONLY) */}
@@ -1536,6 +1536,13 @@ export default function DirectionView({ state, user, reload, activePanel = 'over
               </div>
             )}
           </div>
+        </div>
+      )}
+
+
+      {/* PANEL 6: ADMIN */}
+      {activePanel === 'admin' && (
+        <div className="space-y-4">
 
           <div className="grid md:grid-cols-2 gap-4">
           <div className="cyber-card p-4">
