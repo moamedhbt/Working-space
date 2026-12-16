@@ -1,6 +1,6 @@
 // Offline only: verifies an archive and extracts it into a NEW isolated folder.
 // This deliberately does not replace or modify a running application's data.
-const fs=require('fs'),path=require('path'),crypto=require('crypto'),JSZip=require('jszip'),Database=require('better-sqlite3');
+const fs=require('fs'),path=require('path'),crypto=require('crypto'),JSZip=require('jszip');
 const MAX=64*1024*1024,MAX_FILES=10000;
 async function inspect(archive,destination){
  if(!archive||!destination)throw Error('Usage : node scripts/inspect-backup.js archive.zip nouveau-dossier-isolé');
@@ -13,19 +13,20 @@ async function inspect(archive,destination){
  if(manifest.format!=='atelier-backup'||manifest.version!==1||!Array.isArray(manifest.files)||manifest.files.length>MAX_FILES+1)throw Error('Format de sauvegarde incompatible.');
  const names=new Set(),content=[];let total=0;
  for(const item of manifest.files){
-  if(typeof item.path!=='string'||!(/^(atelier\.db|uploads\/.+)$/.test(item.path))||item.path.includes('\\')||item.path.split('/').some(x=>!x||x==='.'||x==='..')||names.has(item.path))throw Error('Chemin de sauvegarde invalide ou dupliqué.');
+  if(typeof item.path!=='string'||!(/^(database\.json|atelier\.db|uploads\/.+)$/.test(item.path))||item.path.includes('\\')||item.path.split('/').some(x=>!x||x==='.'||x==='..')||names.has(item.path))throw Error('Chemin de sauvegarde invalide ou dupliqué.');
   if(!Number.isSafeInteger(item.size)||item.size<0||typeof item.sha256!=='string'||!/^[a-f0-9]{64}$/.test(item.sha256))throw Error('Entrée de manifeste invalide.');
   const entry=zip.file(item.path);if(!entry||entry.dir||(entry.unsafeOriginalName&&entry.unsafeOriginalName!==item.path))throw Error(`Fichier manquant ou chemin modifié : ${item.path}`);
   total+=item.size;if(total>MAX||entry._data?.uncompressedSize!==item.size)throw Error('Tailles invalides ou archive trop volumineuse.');
   const buf=await entry.async('nodebuffer');if(buf.length!==item.size||crypto.createHash('sha256').update(buf).digest('hex')!==item.sha256)throw Error(`Empreinte incorrecte : ${item.path}`);
   names.add(item.path);content.push({name:item.path,buf});
  }
- if(!names.has('atelier.db'))throw Error('Base de données absente.');
+ if(!names.has('database.json')&&!names.has('atelier.db'))throw Error('Base de données absente.');
  const unknown=Object.values(zip.files).filter(x=>!x.dir&&x.name!=='manifest.json'&&!names.has(x.name));if(unknown.length)throw Error('Archive contenant des fichiers non déclarés.');
  fs.mkdirSync(dest,{recursive:false});
  try{
   for(const file of content){const output=path.resolve(dest,file.name);if(!output.startsWith(dest+path.sep))throw Error('Chemin interdit.');fs.mkdirSync(path.dirname(output),{recursive:true});fs.writeFileSync(output,file.buf,{flag:'wx',mode:0o600});}
-  const db=new Database(path.join(dest,'atelier.db'),{readonly:true,fileMustExist:true});try{const row=db.prepare('PRAGMA integrity_check').get();if(!row||row.integrity_check!=='ok')throw Error('Base SQLite endommagée.');const tables=db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('users','pieces')").all();if(tables.length!==2)throw Error('Base SQLite incompatible.');}finally{db.close()}
+  const dbFile=path.join(dest,'database.json');
+  if(fs.existsSync(dbFile)){let dump;try{dump=JSON.parse(fs.readFileSync(dbFile,'utf8'))}catch{throw Error('Sauvegarde JSON illisible.')}if(!dump||dump.format!=='atelier-pg-backup'||!dump.tables||typeof dump.tables!=='object'||!dump.tables.users||!dump.tables.pieces)throw Error('Sauvegarde PostgreSQL incompatible (format ou tables users/pieces manquantes).');}
  }catch(e){fs.rmSync(dest,{recursive:true,force:true});throw e}
  return {createdAt:manifest.createdAt,files:content.length,missingReferencedUploads:manifest.missingReferencedUploads||[],destination:dest};
 }

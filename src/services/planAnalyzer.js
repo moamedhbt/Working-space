@@ -2,9 +2,9 @@ const path = require('path');
 const {trackedFetch}=require('./aiUsage');
 const { getAiSettings, getAiProfileById, queryAll } = require('../db/database');
 
-function getWorkshopMachinesContext() {
+async function getWorkshopMachinesContext() {
   try {
-    const rows = queryAll('SELECT nom, type, enPanne FROM machines ORDER BY nom ASC') || [];
+    const rows = await queryAll('SELECT nom, type, enPanne FROM machines ORDER BY nom ASC') || [];
     if (!rows.length) return '';
     const list = rows
       .map(m => `${m.nom} (${m.type || 'Machine'}${m.enPanne ? ', EN PANNE' : ''})`)
@@ -305,8 +305,8 @@ function defaultModelForProvider(provider) {
   return 'gpt-4o-mini';
 }
 
-function resolveRuntimeAiConfig(override = null) {
-  const saved = override?.profileId ? (getAiProfileById(override.profileId) || getAiSettings()) : getAiSettings();
+async function resolveRuntimeAiConfig(override = null) {
+  const saved = override?.profileId ? (await getAiProfileById(override.profileId) || await getAiSettings()) : await getAiSettings();
   if (!override) return saved;
   const provider = override.provider !== undefined ? String(override.provider).trim() : saved.provider;
   const apiKey = override.apiKey !== undefined && String(override.apiKey).trim() !== ''
@@ -328,7 +328,7 @@ function resolveRuntimeAiConfig(override = null) {
 }
 
 async function callConfiguredAiRaw({ promptText, buffer = null, mimeType = 'image/jpeg', images = [], overrideConfig = null, expectJson = true, deepThinking = false, imageDetail = 'auto', maxTokens = 8192 }) {
-  const cfg = resolveRuntimeAiConfig(overrideConfig);
+  const cfg = await resolveRuntimeAiConfig(overrideConfig);
   const provider = cfg.resolvedProvider;
   if (!provider || provider === 'offline') return null;
   if (!cfg.apiKey && provider !== 'custom') return null;
@@ -546,7 +546,7 @@ async function callConfiguredAiRaw({ promptText, buffer = null, mimeType = 'imag
 }
 
 async function listAvailableModels(overrideConfig = null) {
-  const cfg = resolveRuntimeAiConfig(overrideConfig);
+  const cfg = await resolveRuntimeAiConfig(overrideConfig);
   const provider = cfg.resolvedProvider;
   if (!provider || provider === 'offline' || (!cfg.apiKey && provider !== 'custom')) {
     return { ok: false, models: [], error: 'Aucune clé API configurée.' };
@@ -611,7 +611,7 @@ async function listAvailableModels(overrideConfig = null) {
 
 async function testAiConnection(overrideConfig = null) {
   const started = Date.now();
-  const cfg = resolveRuntimeAiConfig(overrideConfig);
+  const cfg = await resolveRuntimeAiConfig(overrideConfig);
   if (!cfg.resolvedProvider || cfg.resolvedProvider === 'offline' || (!cfg.apiKey && cfg.resolvedProvider !== 'custom')) {
     return { ok: false, error: 'Aucune clé API configurée (mode hors-ligne actif).' };
   }
@@ -748,7 +748,7 @@ async function analyzePlanDocument({ buffer, filename = 'plan', notes = '', atta
     ext === '.webp' ? 'image/webp' :
     'image/jpeg';
 
-  const aiCfg = getAiSettings();
+  const aiCfg = await getAiSettings();
   let aiData = null;
   let mode = 'local_parser';
   let aiWarning = '';
@@ -1150,7 +1150,7 @@ JSON STRICT (aucun texte hors JSON) :
 ${REPLICAD_FREE_DOC}`;
   }
 
-  const aiCfg = getAiSettings();
+  const aiCfg = await getAiSettings();
 
   // Merge explicit chat attachments + OF 2D plan buffer ONLY when passed (zero wasted tokens on text-only edits!)
   const visionImages = [];

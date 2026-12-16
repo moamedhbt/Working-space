@@ -7,6 +7,7 @@ const { spawn } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
+const { createTestDb, dropTestDb, envFor } = require('./test-db-pg');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -43,11 +44,13 @@ async function login(base, username) {
   return (await r.json()).token;
 }
 
+let testDb;
 (async () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-fix-'));
   const checks = [];
   const check = (name, cond) => { checks.push([name, !!cond]); console.log(`${cond ? '✅' : '❌'} ${name}`); };
-  const { child, base } = await startServer({ dataDir: path.join(tmp, 'data'), port: 3697 });
+  testDb = await createTestDb('atelier_upload');
+  const { child, base } = await startServer({ dataDir: path.join(tmp, 'data'), port: 3697, extraEnv: envFor(testDb.url) });
   const req = makeClient(base);
   try {
     const dir = await login(base, 'directeur');
@@ -103,7 +106,8 @@ async function login(base, username) {
     check(`be-files même contenu -> pas de copie physique (${fs.readdirSync(beDir).length} fichier)`, r.status === 201 && fs.readdirSync(beDir).length === 1);
 
     // ---- 3. Quota global (2e instance, MAX_UPLOADS_MB=1) ----
-    const { child: child2, base: base2 } = await startServer({ dataDir: path.join(tmp, 'data2'), port: 3698, extraEnv: { MAX_UPLOADS_MB: '1', MAX_UPLOAD_MB: '15' } });
+    const testDb2 = await createTestDb('atelier_upload2');
+    const { child: child2, base: base2 } = await startServer({ dataDir: path.join(tmp, 'data2'), port: 3698, extraEnv: { ...envFor(testDb2.url), MAX_UPLOADS_MB: '1', MAX_UPLOAD_MB: '15' } });
     try {
       const req2 = makeClient(base2);
       const k2 = await login(base2, 'karim');
@@ -116,6 +120,7 @@ async function login(base, username) {
       check(`2e fichier 700 Ko -> quota dépassé (${b.status} : ${bj.error || ''})`, b.status === 507);
     } finally {
       const d2 = new Promise(res => child2.once('exit', res)); child2.kill('SIGTERM'); await d2;
+      try { await dropTestDb(testDb2.name); } catch {}
     }
 
     const failed = checks.filter(([, ok]) => !ok);
@@ -123,6 +128,7 @@ async function login(base, username) {
     process.exitCode = failed.length ? 1 : 0;
   } finally {
     const done = new Promise(res => child.once('exit', res)); child.kill('SIGTERM'); await done;
+    try { await dropTestDb(testDb && testDb.name); } catch {}
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 })().catch(e => { console.error(e); process.exitCode = 1; });

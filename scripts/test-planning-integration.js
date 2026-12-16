@@ -1,12 +1,23 @@
-const http=require('http'); const assert=require('assert'); const path=require('path'); const os=require('os'); const fs=require('fs'); const {spawn}=require('child_process'); const Database=require('better-sqlite3');
+const http=require('http'); const assert=require('assert'); const path=require('path'); const os=require('os'); const fs=require('fs'); const {spawn}=require('child_process'); const {createTestDb,dropTestDb,envFor}=require('./test-db-pg'); const {Client}=require('pg');
 const uploadDir=fs.mkdtempSync(path.join(os.tmpdir(),'atelier-plan-uploads-'));
-const port=3467, dbFile=path.join(os.tmpdir(),`atelier_plan_${Date.now()}.db`), base=`http://127.0.0.1:${port}`;
+const port=3467, base=`http://127.0.0.1:${port}`;
+let testDb, sql;
+// Helpers SQL de test (le serveur tourne sur une base PostgreSQL temporaire isolée)
+function pgParams(rest){ return rest.length===1&&Array.isArray(rest[0])?rest[0]:rest; }
+// Traduit les placeholders "?" (style SQLite) en "$n" (style PostgreSQL), hors chaînes SQL.
+function pgSql(sqlText){ let out='', n=0, q=null; for(let i=0;i<sqlText.length;i++){ const c=sqlText[i]; if(q){ out+=c; if(c===q) q=null; continue; } if(c==="'"){ q=c; out+=c; continue; } if(c==='?'){ out+='$'+(++n); continue; } out+=c; } return out; }
+// Les colonnes PostgreSQL sont en minuscules : même remap camelCase que l'application.
+const { remapRow } = require('../src/db/pgcore');
+async function pgGet(sqlText, ...rest){ const r=await sql.query(pgSql(sqlText), pgParams(rest)); return r.rows[0] ? remapRow(r.rows[0]) : undefined; }
+async function pgAll(sqlText, ...rest){ const r=await sql.query(pgSql(sqlText), pgParams(rest)); return r.rows.map(remapRow); }
+async function pgRun(sqlText, ...rest){ return sql.query(pgSql(sqlText), pgParams(rest)); }
 const req=async(url,method='GET',body=null,token='')=>{const r=await fetch(base+url,{method,headers:{'Content-Type':'application/json',...(token?{Authorization:`Bearer ${token}`}:{})},...(body?{body:JSON.stringify(body)}:{})}); return {status:r.status,data:await r.json()};};
-(async()=>{const proc=spawn(process.execPath,['src/server.js'],{cwd:path.join(__dirname,'..'),env:{...process.env,PORT:String(port),DB_FILE:dbFile,UPLOADS_DIR:uploadDir},stdio:'ignore'});let db;
-try {for(let i=0;i<60;i++){try{if((await fetch(base+'/api/tv')).ok)break;}catch{} await new Promise(r=>setTimeout(r,100));}
+(async()=>{testDb=await createTestDb('atelier_plan');const proc=spawn(process.execPath,['src/server.js'],{cwd:path.join(__dirname,'..'),env:{...process.env,...envFor(testDb.url),PORT:String(port),UPLOADS_DIR:uploadDir},stdio:'ignore'});
+try {for(let i=0;i<100;i++){try{if((await fetch(base+'/api/tv')).ok)break;}catch{} await new Promise(r=>setTimeout(r,100));}
+ sql=new Client({connectionString:testDb.url}); await sql.connect();
  const d=(await req('/api/login','POST',{username:'directeur',password:'1234'})).data.token;
  const u=(await req('/api/login','POST',{username:'karim',password:'1234'})).data.token;
- assert(d&&u);db=new Database(dbFile);db.pragma('foreign_keys = ON');db.exec('DELETE FROM operation_stops; DELETE FROM pannes; DELETE FROM pieces;');
+ assert(d&&u);await pgRun('DELETE FROM operation_stops');await pgRun('DELETE FROM pannes');await pgRun('DELETE FROM pieces');
  const trs={day:'2030-01-02',plannedMinutes:480,stopMinutes:80,idealMinutes:4,good:90,reject:10};
  assert.equal((await req('/api/trs/records/m1','PUT',trs,u)).status,403);
  assert.equal((await req('/api/trs/records/m1','PUT',{...trs,idealMinutes:20},d)).status,400);
@@ -22,16 +33,16 @@ try {for(let i=0;i<60;i++){try{if((await fetch(base+'/api/tv')).ok)break;}catch{
  assert.equal((await req('/api/tv/board')).status,401);
  const emptyBoard=await req('/api/tv/board','GET',null,u);assert.equal(emptyBoard.status,200);assert(emptyBoard.data.machines.every(m=>!m.running.length&&!m.queue.length));
  const tvPiece=await req('/api/pieces','POST',{nom:'TV test',client:'SECRET CLIENT',chuteDispo:true,machineId:'m1',operateurId:'u4',quantitePrevue:10},d);assert.equal(tvPiece.status,201);
- const tvId=tvPiece.data.id, tvOp=db.prepare('SELECT id FROM operations WHERE pieceId=?').get(tvId).id;
- db.prepare("UPDATE operations SET datePlanifiee='2030-01-02',debutStr='08:00',finStr='09:00' WHERE id=?").run(tvOp);
+ const tvId=tvPiece.data.id, tvOp=(await pgGet('SELECT id FROM operations WHERE pieceId=?', tvId)).id;
+ (await pgRun("UPDATE operations SET datePlanifiee='2030-01-02',debutStr='08:00',finStr='09:00' WHERE id=?", tvOp));
  let board=await req('/api/tv/board','GET',null,u);assert(!JSON.stringify(board.data).includes('TV test'));assert(!JSON.stringify(board.data).includes('SECRET CLIENT'));
- db.prepare('UPDATE pieces SET planningValide=1 WHERE id=?').run(tvId);
+ (await pgRun('UPDATE pieces SET planningValide=1 WHERE id=?', tvId));
  board=await req('/api/tv/board','GET',null,d);assert.equal(board.status,200);assert(board.data.machines.find(m=>m.id==='m1').queue.some(o=>o.ofId===tvId));assert(!JSON.stringify(board.data).includes('SECRET CLIENT'));
- db.prepare("UPDATE operations SET statut='En cours', startedAt=0, tempsReelMin=0 WHERE id=?").run(tvOp);
+ (await pgRun("UPDATE operations SET statut='En cours', startedAt=0, tempsReelMin=0 WHERE id=?", tvOp));
  board=await req('/api/tv/board','GET',null,d);assert(!board.data.machines.find(m=>m.id==='m1').running.length);
- db.prepare("UPDATE operations SET statut='En cours', startedAt=1, quantiteBonne=3 WHERE id=?").run(tvOp);db.prepare('UPDATE pieces SET planningValide=0 WHERE id=?').run(tvId);db.prepare('UPDATE machines SET enPanne=1 WHERE id=?').run('m1');
+ (await pgRun("UPDATE operations SET statut='En cours', startedAt=1, quantiteBonne=3 WHERE id=?", tvOp));(await pgRun('UPDATE pieces SET planningValide=0 WHERE id=?', tvId));(await pgRun('UPDATE machines SET enPanne=1 WHERE id=?', 'm1'));
  board=await req('/api/tv/board','GET',null,d);assert.equal(board.data.machines.find(m=>m.id==='m1').running[0].quantity,3);assert.equal(board.data.machines.find(m=>m.id==='m1').enPanne,1);assert(!board.data.machines.find(m=>m.id==='m1').running[0].published);
- db.prepare('UPDATE machines SET enPanne=0 WHERE id=?').run('m1');db.prepare('DELETE FROM pieces WHERE id=?').run(tvId);
+ (await pgRun('UPDATE machines SET enPanne=0 WHERE id=?', 'm1'));(await pgRun('DELETE FROM pieces WHERE id=?', tvId));
  console.log('✅ TV : authentification, données réelles, publication, panne et projection sans client');
 
  // Saving OF details must not silently rewrite a different operation's assignment.
@@ -39,39 +50,39 @@ try {for(let i=0;i<60;i++){try{if((await fetch(base+'/api/tv')).ok)break;}catch{
  const sid=safety.data.id;
  const added=await req(`/api/pieces/${sid}/operations`,'POST',{libelle:'Deuxième étape',machineId:'m2',operateurId:'u4',tempsPrevuMin:60},d); assert.equal(added.status,201);
  const autoStep=await req(`/api/pieces/${sid}/operations`,'POST',{libelle:'Étape automatique',machineTypeRequis:'Fraisage CNC',operateurId:'u4',tempsPrevuMin:30},d);assert.equal(autoStep.status,201);
- assert.equal(db.prepare('SELECT machineTypeRequis FROM operations WHERE id=?').get(autoStep.data.id).machineTypeRequis,'Fraisage CNC');
- assert.equal(db.prepare('SELECT m.type FROM operations o JOIN machines m ON m.id=o.machineId WHERE o.id=?').get(autoStep.data.id).type,'Fraisage CNC');
+ assert.equal((await pgGet('SELECT machineTypeRequis FROM operations WHERE id=?', autoStep.data.id)).machineTypeRequis,'Fraisage CNC');
+ assert.equal((await pgGet('SELECT m.type FROM operations o JOIN machines m ON m.id=o.machineId WHERE o.id=?', autoStep.data.id)).type,'Fraisage CNC');
  assert.equal((await req(`/api/pieces/${sid}/operations`,'POST',{libelle:'Type erroné',machineTypeRequis:'Inexistant'},d)).status,400);
- const first=db.prepare('SELECT id FROM operations WHERE pieceId=? ORDER BY ordre LIMIT 1').get(sid).id;
- db.prepare("UPDATE operations SET statut='Terminée' WHERE id=?").run(first);
- db.prepare('UPDATE pieces SET machineId=?,planningValide=1,chefValide=1 WHERE id=?').run('m1',sid);
+ const first=(await pgGet('SELECT id FROM operations WHERE pieceId=? ORDER BY ordre LIMIT 1', sid)).id;
+ (await pgRun("UPDATE operations SET statut='Terminée' WHERE id=?", first));
+ (await pgRun('UPDATE pieces SET machineId=?,planningValide=1,chefValide=1 WHERE id=?', 'm1',sid));
  assert.equal((await req(`/api/pieces/${sid}/chef`,'POST',{matiere:'Acier'},d)).status,200);
- assert.equal(db.prepare('SELECT machineId FROM operations WHERE id=?').get(added.data.id).machineId,'m2');
- assert.deepEqual(db.prepare('SELECT planningValide,chefValide FROM pieces WHERE id=?').get(sid),{planningValide:0,chefValide:0});
+ assert.equal((await pgGet('SELECT machineId FROM operations WHERE id=?', added.data.id)).machineId,'m2');
+ assert.deepEqual((await pgGet('SELECT planningValide,chefValide FROM pieces WHERE id=?', sid)),{planningValide:0,chefValide:0});
  assert.equal((await req(`/api/pieces/${sid}/chef`,'POST',{quantitePrevue:99},d)).status,409);
  assert.equal((await req(`/api/operations/${first}`,'PUT',{tempsPrevuMin:20},d)).status,409);
  assert.equal((await req(`/api/operations/${first}`,'DELETE',null,d)).status,409);
- db.prepare("UPDATE operations SET statut='Panne machine' WHERE id=?").run(added.data.id);
+ (await pgRun("UPDATE operations SET statut='Panne machine' WHERE id=?", added.data.id));
  assert.equal((await req(`/api/operations/${added.data.id}`,'DELETE',null,d)).status,409);
- db.prepare('DELETE FROM pieces WHERE id=?').run(sid);
+ (await pgRun('DELETE FROM pieces WHERE id=?', sid));
  // Operator and time edits are isolated scenarios until human publication.
  const scenario=await req('/api/pieces','POST',{nom:'Proposition durée',chuteDispo:true,machineId:'m1',operateurId:'u4',quantitePrevue:10,tempsPrevuMin:60},d);assert.equal(scenario.status,201);
  const scenarioId=scenario.data.id;
  for(const action of ['be-validate','chef-validate']) assert.equal((await req(`/api/pieces/${scenarioId}/${action}`,'POST',{},d)).status,200);
- const scenarioOp=db.prepare('SELECT * FROM operations WHERE pieceId=?').get(scenarioId);
+ const scenarioOp=(await pgGet('SELECT * FROM operations WHERE pieceId=?', scenarioId));
  const edit={operationId:scenarioOp.id,operateurId:'u5',tempsReglageMin:20,tempsUnitaireMin:3,tempsPrevuMin:60};
  assert.equal((await req('/api/planning/drafts/operation','POST',edit,u)).status,403);
  assert.equal((await req('/api/planning/drafts/operation','POST',{...edit,operateurId:'u1'},d)).status,400);
  assert.equal((await req('/api/planning/drafts/operation','POST',{...edit,tempsUnitaireMin:-1},d)).status,400);
  const scenarioDraft=await req('/api/planning/drafts/operation','POST',edit,d);assert.equal(scenarioDraft.status,201);
  const change=scenarioDraft.data.proposal.changes.find(c=>c.opId===scenarioOp.id);assert(change&&change.detailChanged);assert.equal(change.durationAfter,50);assert.equal(change.operatorAfter,'u5');
- assert.equal(db.prepare('SELECT operateurId FROM operations WHERE id=?').get(scenarioOp.id).operateurId,'u4');
+ assert.equal((await pgGet('SELECT operateurId FROM operations WHERE id=?', scenarioOp.id)).operateurId,'u4');
  assert.equal((await req(`/api/planning/drafts/${scenarioDraft.data.proposal.id}/publish`,'POST',{},d)).status,200);
- const applied=db.prepare('SELECT operateurId,tempsPrevuMin,tempsUnitaireMin FROM operations WHERE id=?').get(scenarioOp.id);
+ const applied=(await pgGet('SELECT operateurId,tempsPrevuMin,tempsUnitaireMin FROM operations WHERE id=?', scenarioOp.id));
  assert.deepEqual(applied,{operateurId:'u5',tempsPrevuMin:50,tempsUnitaireMin:3});
- db.prepare("UPDATE operations SET statut='En cours' WHERE id=?").run(scenarioOp.id);
+ (await pgRun("UPDATE operations SET statut='En cours' WHERE id=?", scenarioOp.id));
  assert.equal((await req('/api/planning/drafts/operation','POST',edit,d)).status,400);
- db.prepare('DELETE FROM pieces WHERE id=?').run(scenarioId);
+ (await pgRun('DELETE FROM pieces WHERE id=?', scenarioId));
  const created=await req('/api/pieces','POST',{nom:'Test planning',chuteDispo:true,machineId:'m1',operateurId:'u4',tempsPrevuMin:1100},d); assert.equal(created.status,201);
  const id=created.data.id; assert.equal((await req(`/api/pieces/${id}/be-validate`,'POST',{},d)).status,200);assert.equal((await req(`/api/pieces/${id}/chef-validate`,'POST',{},d)).status,200);
  const blocked=await req('/api/pieces','POST',{nom:'OF incomplet',chuteDispo:false,machineId:'m2',operateurId:'u4'},d); assert.equal(blocked.status,201);
@@ -145,66 +156,66 @@ try {for(let i=0;i<60;i++){try{if((await fetch(base+'/api/tv')).ok)break;}catch{
    assert.equal((await req('/api/planning/copilot','POST',{question:'avance cet OF'},u)).status,403);
    assert.equal((await req('/api/direction/assistant','POST',{question:'test'},u)).status,403);
    assert.equal((await req('/api/direction/assistant','POST',{question:''},d)).status,400);
-   const beforeDirection=db.prepare('SELECT id,planningValide FROM pieces ORDER BY id').all();
+   const beforeDirection=(await pgAll('SELECT id,planningValide FROM pieces ORDER BY id'));
    mockAnswer={answer:'Vérifiez les pannes enregistrées.'};mockUsage={prompt_tokens:5,completion_tokens:3,total_tokens:8};
    const directionReply=await req('/api/direction/assistant','POST',{question:'Quoi vérifier ?',history:[{role:'user',text:'Bonjour'}]},d);
    assert.equal(directionReply.status,200);assert.equal(directionReply.data.answer,'Vérifiez les pannes enregistrées.');assert(lastPrompt.includes('Bonjour'));assert(!lastPrompt.includes('SECRET CLIENT'));
-   assert.deepEqual(db.prepare('SELECT id,planningValide FROM pieces ORDER BY id').all(),beforeDirection);
+   assert.deepEqual((await pgAll('SELECT id,planningValide FROM pieces ORDER BY id')),beforeDirection);
    assert((await req('/api/admin/ai-usage','GET',null,d)).data.users.find(x=>x.id==='u1').totalTokens>=8);
    console.log('✅ Assistant Direction : droits, contexte, lecture seule et comptage IA');
 
    const historic=await req('/api/pieces','POST',{nom:'Archives broche test',client:'CLIENT-SECRET-ARCHIVE',chuteDispo:true,machineId:'m1',operateurId:'u4'},d);assert.equal(historic.status,201);
-   db.prepare("UPDATE pieces SET statut='Clôturé',archived=1 WHERE id=?").run(historic.data.id);
+   (await pgRun("UPDATE pieces SET statut='Clôturé',archived=1 WHERE id=?", historic.data.id));
    mockAnswer=prompt=>prompt.includes('outil de recherche historique, données')?{answer:'Historique trouvé.',action:'prioritize',pieceId:historic.data.id}:{answer:'Recherche en cours.',action:'search_history',searchText:'broche test',page:0};
    const searched=await req('/api/direction/assistant','POST',{question:'Cherche dans les archives'},d);
    assert.equal(searched.status,200);assert.equal(searched.data.answer,'Historique trouvé.');assert.equal(searched.data.toolCoverage.total,1);assert.equal(searched.data.proposal,null);assert(lastPrompt.includes('Archives broche test'));assert(!lastPrompt.includes('CLIENT-SECRET-ARCHIVE'));
-   db.prepare('DELETE FROM pieces WHERE id=?').run(historic.data.id);
+   (await pgRun('DELETE FROM pieces WHERE id=?', historic.data.id));
    console.log('✅ Recherche historique IA : données cadrées, sans finance ni action cachée');
 
    mockAnswer={answer:'Je prépare un brouillon.',action:'prioritize',pieceId:id,pieceIds:[id,'faux'],machineIds:['m1','faux']};
    const aiDraft=await req('/api/direction/assistant','POST',{question:`Prépare un brouillon pour ${id}`},d);
    assert.equal(aiDraft.status,200);assert(aiDraft.data.proposal?.id);assert.deepEqual(aiDraft.data.pieceIds,[id]);assert.deepEqual(aiDraft.data.machineIds,['m1']);
-   assert.deepEqual(db.prepare('SELECT id,planningValide FROM pieces ORDER BY id').all(),beforeDirection);
+   assert.deepEqual((await pgAll('SELECT id,planningValide FROM pieces ORDER BY id')),beforeDirection);
    mockAnswer={answer:'Une idée',action:'reassign',operationId:'inexistant',machineId:'m1'};
    const invalidAi=await req('/api/direction/assistant','POST',{question:'Prépare une réaffectation'},d);assert.equal(invalidAi.status,200);assert(!invalidAi.data.proposal);assert(invalidAi.data.actionError);
    console.log('✅ Assistant Direction : brouillon contrôlé, IDs vérifiés, aucune publication');
 
-   mockAnswer={answer:'Adaptation proposée.',action:'adapt'};const adaptAi=await req('/api/direction/assistant','POST',{question:'Prépare une adaptation'},d);assert(adaptAi.data.proposal?.id);assert.deepEqual(db.prepare('SELECT id,planningValide FROM pieces ORDER BY id').all(),beforeDirection);
+   mockAnswer={answer:'Adaptation proposée.',action:'adapt'};const adaptAi=await req('/api/direction/assistant','POST',{question:'Prépare une adaptation'},d);assert(adaptAi.data.proposal?.id);assert.deepEqual((await pgAll('SELECT id,planningValide FROM pieces ORDER BY id')),beforeDirection);
    mockAnswer={answer:'Proposition.',action:'operation_edit',operationId:moving,operateurId:'u4',tempsReglageMin:null,tempsUnitaireMin:1,tempsPrevuMin:60};const incompleteEdit=await req('/api/direction/assistant','POST',{question:'Modifie le temps'},d);assert(!incompleteEdit.data.proposal);assert(incompleteEdit.data.actionError);
    console.log('✅ Adaptation IA en brouillon et refus des temps manquants');
 
 
    mockAnswer={answer:'Voici la consigne.',action:'instruction',operationId:moving,instructionText:'Contrôler le diamètre.'};
-   const beforeInstruction=db.prepare('SELECT consigneChef FROM operations WHERE id=?').get(moving).consigneChef;
+   const beforeInstruction=(await pgGet('SELECT consigneChef FROM operations WHERE id=?', moving)).consigneChef;
    const aiInstruction=await req('/api/direction/assistant','POST',{question:'Prépare cette consigne'},d);assert.equal(aiInstruction.status,200);assert(aiInstruction.data.instruction);
-   assert.equal(db.prepare('SELECT consigneChef FROM operations WHERE id=?').get(moving).consigneChef,beforeInstruction);
+   assert.equal((await pgGet('SELECT consigneChef FROM operations WHERE id=?', moving)).consigneChef,beforeInstruction);
    assert.equal((await req('/api/direction/confirm-instruction','POST',aiInstruction.data.instruction,u)).status,403);
    assert.equal((await req('/api/direction/confirm-instruction','POST',{...aiInstruction.data.instruction,text:'texte modifié'},d)).status,409);
    assert.equal((await req('/api/direction/confirm-instruction','POST',aiInstruction.data.instruction,d)).status,200);
-   assert.equal(db.prepare('SELECT consigneChef FROM operations WHERE id=?').get(moving).consigneChef,'Contrôler le diamètre.');
+   assert.equal((await pgGet('SELECT consigneChef FROM operations WHERE id=?', moving)).consigneChef,'Contrôler le diamètre.');
    assert.equal((await req('/api/direction/confirm-instruction','POST',aiInstruction.data.instruction,d)).status,409);
    console.log('✅ Consigne IA : aperçu, droits, texte exact, confirmation et anti-rejeu');
 
    const purchasePiece=await req('/api/pieces','POST',{nom:'Matière test',chuteDispo:false,machineId:'m1',operateurId:'u4'},d);assert.equal(purchasePiece.status,201);
    mockAnswer={answer:'Voici la validation matière.',action:'confirm_purchase',pieceId:purchasePiece.data.id};
    const aiPurchase=await req('/api/direction/assistant','POST',{question:'Prépare la validation matière'},d);assert(aiPurchase.data.purchase);
-   assert.equal(db.prepare('SELECT achatFait FROM pieces WHERE id=?').get(purchasePiece.data.id).achatFait,0);
+   assert.equal((await pgGet('SELECT achatFait FROM pieces WHERE id=?', purchasePiece.data.id)).achatFait,0);
    assert.equal((await req('/api/direction/confirm-purchase','POST',aiPurchase.data.purchase,u)).status,403);
    assert.equal((await req('/api/direction/confirm-purchase','POST',aiPurchase.data.purchase,d)).status,200);
-   assert.equal(db.prepare('SELECT achatFait FROM pieces WHERE id=?').get(purchasePiece.data.id).achatFait,1);
+   assert.equal((await pgGet('SELECT achatFait FROM pieces WHERE id=?', purchasePiece.data.id)).achatFait,1);
    assert.equal((await req('/api/direction/confirm-purchase','POST',aiPurchase.data.purchase,d)).status,409);
-   db.prepare('DELETE FROM pieces WHERE id=?').run(purchasePiece.data.id);
+   (await pgRun('DELETE FROM pieces WHERE id=?', purchasePiece.data.id));
    console.log('✅ Achat matière IA : aperçu, droits et confirmation unique');
 
    const priorityPiece=await req('/api/pieces','POST',{nom:'Priorité test',chuteDispo:true,machineId:'m1',operateurId:'u4'},d);assert.equal(priorityPiece.status,201);
    mockAnswer={answer:'Modification prête.',action:'of_priority',pieceId:priorityPiece.data.id,urgence:'Urgent',delai:'2031-01-07'};
    let priorityPreview=await req('/api/direction/assistant','POST',{question:'Prépare priorité et délai'},d);assert(priorityPreview.data.ofPriority);
-   assert.notEqual(db.prepare('SELECT urgence FROM pieces WHERE id=?').get(priorityPiece.data.id).urgence,'Urgent');
+   assert.notEqual((await pgGet('SELECT urgence FROM pieces WHERE id=?', priorityPiece.data.id)).urgence,'Urgent');
    assert.equal((await req('/api/direction/confirm-of-priority','POST',priorityPreview.data.ofPriority,u)).status,403);
    assert.equal((await req('/api/direction/confirm-of-priority','POST',priorityPreview.data.ofPriority,d)).status,200);
-   assert.deepEqual(db.prepare('SELECT urgence,delai,planningValide,chefValide FROM pieces WHERE id=?').get(priorityPiece.data.id),{urgence:'Urgent',delai:'2031-01-07',planningValide:0,chefValide:0});
+   assert.deepEqual((await pgGet('SELECT urgence,delai,planningValide,chefValide FROM pieces WHERE id=?', priorityPiece.data.id)),{urgence:'Urgent',delai:'2031-01-07',planningValide:0,chefValide:0});
    assert.equal((await req('/api/direction/confirm-of-priority','POST',priorityPreview.data.ofPriority,d)).status,409);
-   db.prepare('DELETE FROM pieces WHERE id=?').run(priorityPiece.data.id);console.log('✅ Priorité IA : aperçu, confirmation et invalidation du planning');
+   (await pgRun('DELETE FROM pieces WHERE id=?', priorityPiece.data.id));console.log('✅ Priorité IA : aperçu, confirmation et invalidation du planning');
 
 
 
@@ -213,14 +224,14 @@ try {for(let i=0;i<60;i++){try{if((await fetch(base+'/api/tv')).ok)break;}catch{
    const chef=(await req('/api/login','POST',{username:'chef',password:'1234'})).data.token;assert(chef);
    const pending=(await req('/api/pieces','POST',{nom:'OF à confirmer',client:'Client essai',chuteDispo:true,machineId:'m1',operateurId:'u4'},chef));assert.equal(pending.status,201);const pendingId=pending.data.id;
    mockAnswer={answer:'Voici l’aperçu.',action:'approve_of',pieceId:pendingId};
-   let preview=await req('/api/direction/assistant','POST',{question:`Prépare validation ${pendingId}`},d);assert.equal(preview.status,200);assert.equal(preview.data.approval.id,pendingId);assert.equal(db.prepare('SELECT validationDirection FROM pieces WHERE id=?').get(pendingId).validationDirection,0);
+   let preview=await req('/api/direction/assistant','POST',{question:`Prépare validation ${pendingId}`},d);assert.equal(preview.status,200);assert.equal(preview.data.approval.id,pendingId);assert.equal((await pgGet('SELECT validationDirection FROM pieces WHERE id=?', pendingId)).validationDirection,0);
    assert.equal((await req('/api/direction/confirm-approval','POST',preview.data.approval,chef)).status,403);
-   db.prepare('UPDATE pieces SET nom=? WHERE id=?').run('Modifié',pendingId);assert.equal((await req('/api/direction/confirm-approval','POST',preview.data.approval,d)).status,409);
+   (await pgRun('UPDATE pieces SET nom=? WHERE id=?', 'Modifié',pendingId));assert.equal((await req('/api/direction/confirm-approval','POST',preview.data.approval,d)).status,409);
    preview=await req('/api/direction/assistant','POST',{question:`Prépare validation ${pendingId}`},d);
    assert.equal((await req('/api/direction/confirm-approval','POST',preview.data.approval,d)).status,200);
-   assert.equal(db.prepare('SELECT validationDirection FROM pieces WHERE id=?').get(pendingId).validationDirection,1);
+   assert.equal((await pgGet('SELECT validationDirection FROM pieces WHERE id=?', pendingId)).validationDirection,1);
    assert.equal((await req('/api/direction/confirm-approval','POST',preview.data.approval,d)).status,409);
-   db.prepare('DELETE FROM pieces WHERE id=?').run(pendingId);
+   (await pgRun('DELETE FROM pieces WHERE id=?', pendingId));
    console.log('✅ Validation OF assistant : aperçu, rôle, changement concurrent, confirmation et anti-rejeu');
 
    assert.equal((await req('/api/admin/ai-usage','GET',null,chef)).status,403);
@@ -239,7 +250,7 @@ try {for(let i=0;i<60;i++){try{if((await fetch(base+'/api/tv')).ok)break;}catch{
    assert.equal((await req('/api/admin/ai-usage/u3/limit','PUT',{dailyLimit:1000},d)).status,200);
    assert.equal((await req('/api/planning/copilot','POST',{question:'Bloqué si inconnu'},chef)).status,429);
    assert.equal((await req('/api/admin/ai-usage/u3/limit','PUT',{dailyLimit:0},d)).status,200);
-   db.prepare('DELETE FROM ai_daily_usage WHERE userId=?').run('u3');
+   (await pgRun('DELETE FROM ai_daily_usage WHERE userId=?', 'u3'));
    assert.equal((await req('/api/admin/ai-usage/u3/limit','PUT',{dailyLimit:1000},d)).status,200);
    mockUsage={prompt_tokens:10,completion_tokens:5,total_tokens:15};mockDelay=150;
    const simultaneous=await Promise.all([req('/api/planning/copilot','POST',{question:'Première requête'},chef),req('/api/planning/copilot','POST',{question:'Deuxième requête'},chef)]);
@@ -252,20 +263,20 @@ try {for(let i=0;i<60;i++){try{if((await fetch(base+'/api/tv')).ok)break;}catch{
    const afterAi=await req('/api/state','GET',null,d);
    assert.deepEqual(afterAi.data.pieces.find(p=>p.id===id).operations.map(o=>[o.datePlanifiee,o.debutStr,o.finStr]),beforeAi.data.pieces.find(p=>p.id===id).operations.map(o=>[o.datePlanifiee,o.debutStr,o.finStr]));
    // Historical AI proposals must be grounded in a real, comparable completed operation.
-   const targetRecord=db.prepare('SELECT o.*,p.quantitePrevue FROM operations o JOIN pieces p ON p.id=o.pieceId WHERE o.pieceId=? LIMIT 1').get(id);
+   const targetRecord=(await pgGet('SELECT o.*,p.quantitePrevue FROM operations o JOIN pieces p ON p.id=o.pieceId WHERE o.pieceId=? LIMIT 1', id));
    const historyOf=await req('/api/pieces','POST',{nom:'Historique comparable',chuteDispo:true,machineId:'m1',operateurId:'u5',quantitePrevue:targetRecord.quantitePrevue},d);assert.equal(historyOf.status,201);
-   const historyOp=db.prepare('SELECT id FROM operations WHERE pieceId=? LIMIT 1').get(historyOf.data.id).id;
-   db.prepare("UPDATE operations SET libelle=?,statut='Terminée',tempsReelMin=75,quantiteBonne=?,operateurId='u5' WHERE id=?").run(targetRecord.libelle,targetRecord.quantitePrevue,historyOp);
+   const historyOp=(await pgGet('SELECT id FROM operations WHERE pieceId=? LIMIT 1', historyOf.data.id)).id;
+   (await pgRun("UPDATE operations SET libelle=?,statut='Terminée',tempsReelMin=75,quantiteBonne=?,operateurId='u5' WHERE id=?", targetRecord.libelle,targetRecord.quantitePrevue,historyOp));
    mockAnswer={answer:'Proposition historique',action:'historical_operation',operationId:targetRecord.id,referenceOperationId:historyOp};
    const historical=await req('/api/planning/copilot','POST',{question:`Propose opérateur et durée pour ${id} selon historique`},d);
    assert.equal(historical.status,200);assert(historical.data.proposal);assert(historical.data.answer.includes(historyOf.data.id));
    assert.equal(historical.data.proposal.operationEdit.operateurId,'u5');assert.equal(historical.data.proposal.operationEdit.tempsPrevuMin,75);
-   assert.equal(db.prepare('SELECT operateurId FROM operations WHERE id=?').get(targetRecord.id).operateurId,targetRecord.operateurId);
-   db.prepare('UPDATE operations SET quantiteBonne=? WHERE id=?').run(targetRecord.quantitePrevue+1,historyOp);
+   assert.equal((await pgGet('SELECT operateurId FROM operations WHERE id=?', targetRecord.id)).operateurId,targetRecord.operateurId);
+   (await pgRun('UPDATE operations SET quantiteBonne=? WHERE id=?', targetRecord.quantitePrevue+1,historyOp));
    const incompatible=await req('/api/planning/copilot','POST',{question:'Propose selon historique'},d);assert.equal(incompatible.status,200);assert.equal(incompatible.data.proposal,null);
    mockAnswer={answer:'Fausse référence',action:'historical_operation',operationId:targetRecord.id,referenceOperationId:'id-inventé'};
    assert.equal((await req('/api/planning/copilot','POST',{question:'Propose selon historique'},d)).data.proposal,null);
-   db.prepare('DELETE FROM pieces WHERE id=?').run(historyOf.data.id);
+   (await pgRun('DELETE FROM pieces WHERE id=?', historyOf.data.id));
    mockAnswer={answer:'Je ne sais pas.',action:'none'};
    assert.equal((await req('/api/planning/copilot','POST',{question:'Question simple'},d)).data.proposal,null);
    mockAnswer={answer:'Essai.',action:'reassign',operationId:'inexistant',machineId:'m1'};
@@ -275,7 +286,7 @@ try {for(let i=0;i<60;i++){try{if((await fetch(base+'/api/tv')).ok)break;}catch{
  // Machine reassignment is a preview until confirmed; type mismatch is rejected.
  const newMachine=await req('/api/machines','POST',{nom:'Tour CNC supplémentaire',type:'Tournage CNC'},d);assert.equal(newMachine.status,201);
  const beforeMove=await req('/api/state','GET',null,d);const movingOp=beforeMove.data.pieces.find(p=>p.id===id).operations[0].id;
- db.prepare("UPDATE operations SET machineTypeRequis='Tournage CNC' WHERE id=?").run(movingOp);
+ (await pgRun("UPDATE operations SET machineTypeRequis='Tournage CNC' WHERE id=?", movingOp));
  assert.equal((await req('/api/planning/drafts/reassign','POST',{operationId:movingOp,machineId:'m2'},d)).status,400);
  assert.equal((await req('/api/planning/drafts/reassign','POST',{operationId:movingOp,machineId:newMachine.data.id},u)).status,403);
  const move=await req('/api/planning/drafts/reassign','POST',{operationId:movingOp,machineId:newMachine.data.id},d);assert.equal(move.status,201);
@@ -320,4 +331,4 @@ try {for(let i=0;i<60;i++){try{if((await fetch(base+'/api/tv')).ok)break;}catch{
  assert.equal((await req(`/api/planning/drafts/${autoDraft.data.id}/publish`,'POST',{},d)).status,200);
  st=await req('/api/state','GET',null,d);assert.equal(st.data.pieces.find(p=>p.id===autoPiece.data.id).operations[0].machineId,selected.machineId);
  console.log('✅ Test intégration brouillon, droits, concurrence et publication réussi');
-} catch(e){console.error(e);process.exitCode=1;} finally{if(db)db.close();proc.kill();fs.rmSync(uploadDir,{recursive:true,force:true});for(const suffix of ['', '-wal','-shm'])try{fs.unlinkSync(dbFile+suffix)}catch{}}})();
+} catch(e){console.error(e);process.exitCode=1;} finally{try{if(sql)await sql.end()}catch{}; try{proc.kill()}catch{}; try{await dropTestDb(testDb&&testDb.name)}catch{}; fs.rmSync(uploadDir,{recursive:true,force:true});}})();

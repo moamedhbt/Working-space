@@ -3,7 +3,7 @@ const express = require('express');
 const fs = require('fs');
 const path = require('path');
 const zlib = require('zlib');
-const { initDB, DB_FILE, UPLOADS_DIR } = require('./db/database');
+const { initDB, UPLOADS_DIR } = require('./db/database');
 const {recoverGithub}=require('../scripts/github-recover');
 const authRoutes = require('./routes/auth.routes');
 const piecesRoutes = require('./routes/pieces.routes');
@@ -105,19 +105,14 @@ app.use((req, res) => {
 });
 
 async function initializeSafely(){
-  console.log('Démarrage Atelier : vérification de la récupération.');
-  if(fs.existsSync(`${DB_FILE}.github-restore-in-progress`))throw Error('Restauration précédente incomplète : démarrage bloqué.');
-  if(process.env.BACKUP_GITHUB_RESTORE==='1'){
-    const result=await recoverGithub(DB_FILE,UPLOADS_DIR);
-    console.log(`Copie GitHub vérifiée récupérée (${result.files} fichiers, date ${result.createdAt}).`);
-  }
-  console.log('Démarrage Atelier : initialisation de la base.');
+  console.log('Démarrage Atelier : initialisation de la base PostgreSQL.');
+  if(!process.env.DATABASE_URL)throw new Error('DATABASE_URL manquant : cette application nécessite PostgreSQL (plus de SQLite).');
   await initDB();
-  console.log('Démarrage Atelier : base initialisée, ouverture du port.');
+  console.log('Démarrage Atelier : base PostgreSQL initialisée, ouverture du port.');
 }
 initializeSafely().then(() => {
   app.listen(PORT, '0.0.0.0', () => {
-    console.log(`Atelier Manager Pro (Express + better-sqlite3 WAL) running on http://0.0.0.0:${PORT}`);
+    console.log(`Atelier Manager Pro (Express + PostgreSQL) running on http://0.0.0.0:${PORT}`);
   });
 }).catch(err => {
   console.error('Échec initialisation DB:', err);

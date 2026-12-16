@@ -16,15 +16,15 @@ function readUsage(provider,json){
 async function trackedFetch(url,options,provider){
   const user=context.getStore();if(!user?.id)return fetch(url,options);
   const d=day();
-  const enabled=transaction(()=>{
-    runSql('INSERT OR IGNORE INTO ai_daily_usage (userId,day) VALUES (?,?)',[user.id,d]);
-    const row=queryOne('SELECT * FROM ai_daily_usage WHERE userId=? AND day=?',[user.id,d]);
-    const limit=queryOne('SELECT dailyLimit FROM ai_user_limits WHERE userId=?',[user.id])?.dailyLimit || 0;
+  const enabled=await transaction(async ()=>{
+    await runSql('INSERT INTO ai_daily_usage (userid,day) VALUES (?,?) ON CONFLICT DO NOTHING',[user.id,d]);
+    const row=await queryOne('SELECT * FROM ai_daily_usage WHERE userId=? AND day=? FOR UPDATE',[user.id,d]);
+    const limit=(await queryOne('SELECT dailyLimit FROM ai_user_limits WHERE userId=?',[user.id]))?.dailyLimit || 0;
     if(limit>0){
       if(row.unknownCalls>0)throw Object.assign(new Error('Consommation IA inconnue aujourd’hui : limite suspendue par sécurité. Contactez la Direction.'),{status:429});
       if(row.totalTokens>=limit)throw Object.assign(new Error('Votre limite quotidienne de tokens IA est atteinte. Réessayez demain ou contactez la Direction.'),{status:429});
       if(row.inflightAt>0 && Date.now()-row.inflightAt<10*60*1000)throw Object.assign(new Error('Une demande IA est déjà en cours pour votre compte.'),{status:429});
-      runSql('UPDATE ai_daily_usage SET inflightAt=? WHERE userId=? AND day=?',[Date.now(),user.id,d]);
+      await runSql('UPDATE ai_daily_usage SET inflightAt=? WHERE userId=? AND day=?',[Date.now(),user.id,d]);
     }
     return limit>0;
   });
@@ -34,13 +34,13 @@ async function trackedFetch(url,options,provider){
     const json=await res.clone().json().catch(()=>null);
     const usage=readUsage(provider,json);
     // Successful and uncertain server responses may have been billed even without usage metadata.
-    if(usage)runSql('UPDATE ai_daily_usage SET inputTokens=inputTokens+?,outputTokens=outputTokens+?,totalTokens=totalTokens+?,calls=calls+1 WHERE userId=? AND day=?',[usage.input,usage.output,usage.total,user.id,d]);
-    else if(res.ok || res.status>=500)runSql('UPDATE ai_daily_usage SET unknownCalls=unknownCalls+1,calls=calls+1 WHERE userId=? AND day=?',[user.id,d]);
+    if(usage)await runSql('UPDATE ai_daily_usage SET inputTokens=inputTokens+?,outputTokens=outputTokens+?,totalTokens=totalTokens+?,calls=calls+1 WHERE userId=? AND day=?',[usage.input,usage.output,usage.total,user.id,d]);
+    else if(res.ok || res.status>=500)await runSql('UPDATE ai_daily_usage SET unknownCalls=unknownCalls+1,calls=calls+1 WHERE userId=? AND day=?',[user.id,d]);
     accounted=true;
     return res;
   } finally {
-    if(!accounted)runSql('UPDATE ai_daily_usage SET unknownCalls=unknownCalls+1,calls=calls+1 WHERE userId=? AND day=?',[user.id,d]);
-    if(enabled)runSql('UPDATE ai_daily_usage SET inflightAt=0 WHERE userId=? AND day=?',[user.id,d]);
+    if(!accounted)await runSql('UPDATE ai_daily_usage SET unknownCalls=unknownCalls+1,calls=calls+1 WHERE userId=? AND day=?',[user.id,d]);
+    if(enabled)await runSql('UPDATE ai_daily_usage SET inflightAt=0 WHERE userId=? AND day=?',[user.id,d]);
   }
 }
 module.exports={inUser,trackedFetch,day};

@@ -1,8 +1,9 @@
 // Run after `npm run build` and `npx playwright install chromium`.
+const {createTestDb:createPgDb,dropTestDb:dropPgDb,envFor:pgEnv}=require('./test-db-pg-launch');
 const { chromium } = require('playwright');
 const {spawn}=require('child_process'); const fs=require('fs'); const os=require('os'); const path=require('path');
 const dir=fs.mkdtempSync(path.join(os.tmpdir(),'atelier-ui-')); const port=3471;
-(async()=>{const proc=spawn(process.execPath,['src/server.js'],{cwd:path.join(__dirname,'..'),env:{...process.env,PORT:String(port),DB_FILE:path.join(dir,'data.db'),BACKUP_DIR:path.join(dir,'backups'),UPLOADS_DIR:path.join(dir,'uploads')},stdio:'ignore'}); let browser,failed=false;
+(async()=>{const pgDb=await createPgDb('atelier_ui');const proc=spawn(process.execPath,['src/server.js'],{cwd:path.join(__dirname,'..'),env:{...process.env,...pgEnv(pgDb.url),PORT:String(port),BACKUP_DIR:path.join(dir,'backups'),UPLOADS_DIR:path.join(dir,'uploads')},stdio:'ignore'}); let browser,failed=false;
 try {
 for(let i=0;i<60;i++){try{if((await fetch(`http://127.0.0.1:${port}/api/tv`)).ok)break;}catch{} await new Promise(r=>setTimeout(r,100));}
 browser=await chromium.launch({headless:true,args:['--no-sandbox']});
@@ -200,6 +201,6 @@ for(const viewport of [{width:1440,height:900},{width:390,height:844}]){
  const opPage=await browser.newPage({viewport:{width:390,height:844}});
  try{await opPage.goto(`http://127.0.0.1:${port}/`);await opPage.getByRole('button',{name:'Opérateur',exact:true}).click();await opPage.getByText('Vérifier le bridage avant démarrage').waitFor();console.log('✅ UI opérateur : consigne reçue');}
  catch(e){failed=true;console.error('❌ UI opérateur consigne',e.message)}finally{await opPage.close()}
-} catch(e){failed=true;console.error(e.message)} finally {if(browser)await browser.close();proc.kill();fs.rmSync(dir,{recursive:true,force:true});}
+} catch(e){failed=true;console.error(e.message)} finally {if(browser)await browser.close();try{proc.kill()}catch{};try{await dropPgDb(pgDb.name)}catch{};fs.rmSync(dir,{recursive:true,force:true});}
 if(failed)process.exitCode=1;
 })();

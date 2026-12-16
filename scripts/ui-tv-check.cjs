@@ -1,6 +1,7 @@
 const {chromium}=require('playwright');const {spawn}=require('child_process');const fs=require('fs'),os=require('os'),path=require('path');
+const {createTestDb:createPgDb,dropTestDb:dropPgDb,envFor:pgEnv}=require('./test-db-pg-launch');
 const dir=fs.mkdtempSync(path.join(os.tmpdir(),'atelier-tv-')),port=3486,base=`http://127.0.0.1:${port}`;
-(async()=>{const proc=spawn(process.execPath,['src/server.js'],{cwd:path.join(__dirname,'..'),env:{...process.env,PORT:String(port),DB_FILE:path.join(dir,'data.db'),UPLOADS_DIR:path.join(dir,'uploads')},stdio:'ignore'});let browser;
+(async()=>{const pgDb=await createPgDb('atelier_ui');const proc=spawn(process.execPath,['src/server.js'],{cwd:path.join(__dirname,'..'),env:{...process.env,...pgEnv(pgDb.url),PORT:String(port),UPLOADS_DIR:path.join(dir,'uploads')},stdio:'ignore'});let browser;
 try{for(let i=0;i<80;i++){try{if((await fetch(base+'/api/tv')).ok)break}catch{}await new Promise(r=>setTimeout(r,100))}browser=await chromium.launch({headless:true,args:['--no-sandbox']});
 for(const viewport of [{width:1920,height:1080},{width:1366,height:768},{width:390,height:844}]){
  const page=await browser.newPage({viewport});const errors=[];page.on('pageerror',e=>errors.push(e.message));let calls=0,offline=false;
@@ -13,4 +14,4 @@ for(const viewport of [{width:1920,height:1080},{width:1366,height:768},{width:3
  if(viewport.width===390)await page.screenshot({path:'/home/user/tv-atelier-mobile.png'});
  if(errors.length)throw Error(errors.join('; '));console.log(`✅ TV ${viewport.width} : rendu et pagination${viewport.width===1920?', plein écran, perte et reprise connexion':''}`);await page.close();
 }
-}finally{if(browser)await browser.close();proc.kill('SIGTERM');fs.rmSync(dir,{recursive:true,force:true})}})().catch(e=>{console.error(e);process.exitCode=1});
+}finally{if(browser)await browser.close();proc.kill('SIGTERM');try{await dropPgDb(pgDb.name)}catch{};fs.rmSync(dir,{recursive:true,force:true})}})().catch(e=>{console.error(e);process.exitCode=1});

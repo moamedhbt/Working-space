@@ -1,8 +1,8 @@
 FROM node:20-bookworm-slim
 
-# Native build tools for better-sqlite3 fallback
+# Minimal system packages (no native build toolchain needed: PostgreSQL via pure-JS pg driver)
 RUN apt-get update \
-  && apt-get install -y --no-install-recommends python3 make g++ git ca-certificates \
+  && apt-get install -y --no-install-recommends ca-certificates \
   && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app

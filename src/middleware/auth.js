@@ -57,7 +57,7 @@ function verifyToken(token) {
   }
 }
 
-function auth(req, res, next) {
+async function auth(req, res, next) {
   const h = req.headers.authorization || '';
   const token = h.startsWith('Bearer ') ? h.slice(7) : null;
   const session = verifyToken(token);
@@ -65,7 +65,7 @@ function auth(req, res, next) {
     return res.status(401).json({ error: 'Session expirée ou non autorisée' });
   }
   // Always hydrate live user from DB so renames/role changes/deactivations take effect immediately
-  const liveUser = queryOne('SELECT id, nom, username, role, actif FROM users WHERE id = ?', [session.id]);
+  const liveUser = await queryOne('SELECT id, nom, username, role, actif FROM users WHERE id = ?', [session.id]);
   if (!liveUser || !liveUser.actif) {
     return res.status(401).json({ error: 'Compte introuvable ou désactivé' });
   }

@@ -487,9 +487,9 @@ export default function DirectionView({ state, user, reload, activePanel = 'over
       const blob = await resp.blob();
       const a = document.createElement('a');
       a.href = URL.createObjectURL(blob);
-      a.download = `atelier_backup_${new Date().toISOString().slice(0, 10)}.db`;
+      a.download = `atelier_backup_${new Date().toISOString().slice(0, 10)}.json`;
       a.click();
-      showToast('Base de données atelier.db téléchargée.');
+      showToast('Sauvegarde PostgreSQL (JSON) téléchargée.');
     } catch (e) {
       showToast(e.message, 'err');
     }
@@ -543,7 +543,7 @@ export default function DirectionView({ state, user, reload, activePanel = 'over
         const token = getAuthToken();
         const dbResp = await fetch('/api/admin/download-db', { headers: { Authorization: `Bearer ${token}` } });
         if (dbResp.ok) {
-          zip.file(`atelier_${stamp}.db`, await dbResp.blob());
+          zip.file(`atelier_${stamp}.json`, await dbResp.blob());
           includesDb = true;
         }
       } catch {}
@@ -1515,7 +1515,7 @@ export default function DirectionView({ state, user, reload, activePanel = 'over
                   </button>
                 </div>
                 <div className="text-[10px] text-slate-500">
-                  Toutes les clés sont stockées uniquement côté serveur (SQLite) et masquées pour les autres rôles.
+                  Toutes les clés sont stockées uniquement côté serveur (PostgreSQL) et masquées pour les autres rôles.
                 </div>
               </div>
             </div>
@@ -1629,7 +1629,7 @@ export default function DirectionView({ state, user, reload, activePanel = 'over
                   onClick={downloadRawDb}
                   className="px-3 py-1.5 rounded-[6px] bg-[#111821] border border-[#1E2A38] hover:border-[#22D3EE] text-slate-200 flex items-center gap-1.5 cursor-pointer"
                 >
-                  <Download className="w-3.5 h-3.5" /> Base atelier.db
+                  <Download className="w-3.5 h-3.5" /> Sauvegarde base (JSON)
                 </button>
                 <button
                   type="button"
@@ -1639,8 +1639,8 @@ export default function DirectionView({ state, user, reload, activePanel = 'over
                   <FileSpreadsheet className="w-3.5 h-3.5" /> Excel / CSV
                 </button>
                 <label className="px-3 py-1.5 rounded-[6px] bg-amber-500/15 border border-amber-500/40 text-amber-300 font-semibold flex items-center gap-1.5 cursor-pointer">
-                  <Upload className="w-3.5 h-3.5" /> Restaurer (.db)
-                  <input type="file" accept=".db" onChange={handleRestoreDb} className="hidden" />
+                  <Upload className="w-3.5 h-3.5" /> Restaurer (.json)
+                  <input type="file" accept=".json" onChange={handleRestoreDb} className="hidden" />
                 </label>
               </div>
             </div>
