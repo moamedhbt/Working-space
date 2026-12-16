@@ -10,6 +10,7 @@ import {
   Crop, Lock, AlertTriangle, ScanEye, Image as ImageIcon, ShieldCheck, Zap, Brain, RefreshCw
 } from 'lucide-react';
 import { api } from '../api';
+import { readDraft, writeDraft, clearDraft, newDraftSourceId, onDraftChange } from '../utils/beDraftStore';
 import {
   buildCsgSolidFromSpec,
   exportMeshToStlBuffer,
@@ -182,7 +183,43 @@ function NumField({ label, value, onChange, step = '0.001', min }) {
   );
 }
 
-export default function ParametricBuilder3D({ piece, onPublishToOf, onReload }) {
+// Version allégée de la discussion (sans les aperçus base64) pour le brouillon local et l'enregistrement.
+function lightChatOf(list) {
+  return (Array.isArray(list) ? list : []).map(m => ({
+    role: m.role,
+    text: m.text,
+    thinking: m.thinking || null,
+    modified: m.modified,
+    workMode: m.workMode,
+    complexPhase: m.complexPhase,
+    elapsedMs: m.elapsedMs,
+    model: m.model,
+    ts: m.ts,
+    attachmentNames: m.attachmentNames || (m.attachments ? m.attachments.map(a => a.filename) : undefined)
+  }));
+}
+// Empreinte du travail en cours, pour savoir s'il diffère de ce qui est enregistré dans l'OF.
+function studioSnapshot(spec, ficheTechnique, chat) {
+  return JSON.stringify({ cadSpec: spec || null, fiche: ficheTechnique || null, chat: lightChatOf(chat).slice(-40) });
+}
+function savedSnapshotOf(piece) {
+  return piece
+    ? studioSnapshot(piece.cadSpec || emptySpecForPiece(piece), piece.ficheTechnique || null, Array.isArray(piece.beChat) ? piece.beChat : [])
+    : studioSnapshot(emptySpecForPiece(null), null, []);
+}
+// Écrit (ou efface) le brouillon local du poste. Fonctionne même si l'écran a été quitté
+// pendant que l'IA travaillait : le résultat arrive quand même dans le brouillon.
+function persistStudioDraft({ userKey, piece, cadSpec, fiche, chatMessages, owner }) {
+  if (!userKey) return;
+  const current = studioSnapshot(cadSpec, fiche, chatMessages);
+  if (current !== savedSnapshotOf(piece)) {
+    writeDraft(userKey, { cadSpec, fiche: fiche || null, chat: lightChatOf(chatMessages).slice(-40), targetPieceId: piece?.id || null, savedAt: Date.now() }, owner || '');
+  } else {
+    clearDraft(userKey, owner || '');
+  }
+}
+
+export default function ParametricBuilder3D({ piece, onPublishToOf, onReload, user }) {
   const mountRef = useRef(null);
   const sceneRef = useRef(null);
   const cameraRef = useRef(null);
@@ -193,14 +230,34 @@ export default function ParametricBuilder3D({ piece, onPublishToOf, onReload }) 
   const gridRef = useRef(null);
   const axesRef = useRef(null);
   const clipPlaneRef = useRef(new THREE.Plane(new THREE.Vector3(0, 0, -1), 0));
-  const saveTimerRef = useRef(null);
-  const skipNextSaveRef = useRef(true);
   const chatEndRef = useRef(null);
+  // Brouillon local (poste) : suivi du travail non enregistré. Aucun envoi automatique au serveur.
+  const userKeyRef = useRef('');
+  const pieceRef = useRef(null);
+  const baseSigRef = useRef('');
+  const dirtyRef = useRef(false);
+  const aliveRef = useRef(true);
+  const skipDirtyOnceRef = useRef(false);
+  const pieceHydratedRef = useRef(false);
+  const sourceIdRef = useRef(newDraftSourceId());
+  const chatRef = useRef([]);
+  const cadSpecRef = useRef(null);
+  const ficheRef = useRef(null);
+  const bootDraftRef = useRef(undefined);
+  if (bootDraftRef.current === undefined) {
+    bootDraftRef.current = readDraft(user?.id) || null;
+    if (bootDraftRef.current) dirtyRef.current = true;
+  }
+  const bootDraft = bootDraftRef.current;
+  userKeyRef.current = user?.id || '';
+  pieceRef.current = piece;
 
-  const [cadSpec, setCadSpec] = useState(() => piece?.cadSpec || emptySpecForPiece(piece));
-  const [fiche, setFiche] = useState(() => piece?.ficheTechnique || null);
-  const [chatMessages, setChatMessages] = useState(() => (Array.isArray(piece?.beChat) ? piece.beChat : []));
+  const [cadSpec, setCadSpec] = useState(() => (bootDraft?.cadSpec ? bootDraft.cadSpec : (piece?.cadSpec || emptySpecForPiece(piece))));
+  const [fiche, setFiche] = useState(() => (bootDraft ? (bootDraft.fiche || null) : (piece?.ficheTechnique || null)));
+  const [chatMessages, setChatMessages] = useState(() => (bootDraft ? (Array.isArray(bootDraft.chat) ? bootDraft.chat : []) : (Array.isArray(piece?.beChat) ? piece.beChat : [])));
   const [selectedFeatureId, setSelectedFeatureId] = useState(null);
+  const [dirtyUi, setDirtyUi] = useState(() => Boolean(bootDraft));
+
 
   const [dims, setDims] = useState({ x: 0, y: 0, z: 0 });
   const [displayMode, setDisplayMode] = useState('shaded_edges');
@@ -291,12 +348,20 @@ export default function ParametricBuilder3D({ piece, onPublishToOf, onReload }) 
     chatEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   }, [chatMessages.length, refining]);
 
-  // Immediately switch & load per-OF 3D state when active OF changes
+  // Changement d'OF (ou premier affichage) : on charge le contenu enregistré de l'OF.
+  // Si un brouillon non enregistré est en cours, on n'y touche pas : il reste à l'écran,
+  // et l'OF choisi dans la liste devient simplement la cible du bouton « Enregistrer ».
   useEffect(() => {
-    skipNextSaveRef.current = true;
-    setCadSpec(piece?.cadSpec || emptySpecForPiece(piece));
-    setFiche(piece?.ficheTechnique || null);
-    setChatMessages(Array.isArray(piece?.beChat) ? piece.beChat : []);
+    const nextCad = piece?.cadSpec || emptySpecForPiece(piece);
+    const nextFiche = piece?.ficheTechnique || null;
+    const nextChat = Array.isArray(piece?.beChat) ? piece.beChat : [];
+    baseSigRef.current = studioSnapshot(nextCad, nextFiche, nextChat);
+    if (dirtyRef.current) return;
+    skipDirtyOnceRef.current = pieceHydratedRef.current;
+    pieceHydratedRef.current = true;
+    setCadSpec(nextCad);
+    setFiche(nextFiche);
+    setChatMessages(nextChat);
     setSelectedFeatureId(null);
     setUploadedPlan(null);
     setChatAttachments([]);
@@ -312,42 +377,55 @@ export default function ParametricBuilder3D({ piece, onPublishToOf, onReload }) 
     setStatusMsg('');
   }, [piece?.id]);
 
-  // Auto-save per-OF studio state (strip heavy base64 previews from persisted chat history)
+  // Brouillon local (poste) : toute modification reste sur l'écran ET dans le navigateur.
+  // AUCUN envoi au serveur ici — l'enregistrement dans l'OF se fait uniquement par le bouton « Enregistrer ».
   useEffect(() => {
-    if (!piece?.id) return;
-    if (skipNextSaveRef.current) {
-      skipNextSaveRef.current = false;
+    chatRef.current = chatMessages;
+    cadSpecRef.current = cadSpec;
+    ficheRef.current = fiche;
+    if (skipDirtyOnceRef.current) {
+      skipDirtyOnceRef.current = false;
       return;
     }
-    if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
-    saveTimerRef.current = setTimeout(async () => {
-      try {
-        setSavingStudio(true);
-        const lightChat = chatMessages.map(m => ({
-          role: m.role,
-          text: m.text,
-          thinking: m.thinking || null,
-          modified: m.modified,
-          workMode: m.workMode,
-          elapsedMs: m.elapsedMs,
-          model: m.model,
-          ts: m.ts,
-          attachmentNames: m.attachmentNames || (m.attachments ? m.attachments.map(a => a.filename) : undefined)
-        }));
-        await api(`/api/pieces/${piece.id}/be-studio`, 'PUT', {
-          cadSpec,
-          ficheTechnique: fiche,
-          beChat: lightChat
-        });
-      } catch {
-      } finally {
-        setSavingStudio(false);
-      }
-    }, 650);
+    const cur = studioSnapshot(cadSpec, fiche, chatMessages);
+    const isDirty = cur !== baseSigRef.current;
+    dirtyRef.current = isDirty;
+    setDirtyUi(isDirty);
+    const key = userKeyRef.current;
+    if (!key) return;
+    if (isDirty) {
+      writeDraft(key, { cadSpec, fiche: fiche || null, chat: lightChatOf(chatMessages).slice(-40), targetPieceId: piece?.id || null, savedAt: Date.now() }, sourceIdRef.current);
+    } else {
+      clearDraft(key, sourceIdRef.current);
+    }
+  }, [cadSpec, fiche, chatMessages, piece?.id]);
+
+  // L'écran a été quitté (changement de panneau) : on garde la trace pour l'IA qui répondrait après coup.
+  useEffect(() => {
+    aliveRef.current = true;
     return () => {
-      if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+      aliveRef.current = false;
     };
-  }, [piece?.id, cadSpec, fiche, chatMessages]);
+  }, []);
+
+  // Un autre écran (ou une réponse IA arrivée pendant qu'on était ailleurs) a écrit le brouillon :
+  // on le reprend s'il n'y a pas de modification locale en cours.
+  useEffect(() => {
+    const off = onDraftChange(detail => {
+      if (!detail || detail.userId !== userKeyRef.current) return;
+      if (detail.owner === sourceIdRef.current) return;
+      if (dirtyRef.current) return;
+      const d = readDraft(userKeyRef.current);
+      if (!d) return;
+      baseSigRef.current = savedSnapshotOf(pieceRef.current);
+      dirtyRef.current = true;
+      setDirtyUi(true);
+      setCadSpec(d.cadSpec || emptySpecForPiece(pieceRef.current));
+      setFiche(d.fiche || null);
+      setChatMessages(Array.isArray(d.chat) ? d.chat : []);
+    });
+    return off;
+  }, []);
 
   // Initialize Three.js viewport once
   useEffect(() => {
@@ -653,9 +731,7 @@ export default function ParametricBuilder3D({ piece, onPublishToOf, onReload }) 
         setTimeout(() => setCameraView('iso'), 450);
       }
       if (res.thinking || res.ficheTechnique?.summary) {
-        setChatMessages(prev => [
-          ...prev,
-          {
+        pushAiMessage({
             role: 'ai',
             text: res.ficheTechnique?.summary || 'Analyse du plan 2D et modèle B-Rep générés.',
             thinking: res.thinking || null,
@@ -663,8 +739,7 @@ export default function ParametricBuilder3D({ piece, onPublishToOf, onReload }) 
             mode: res.mode,
             model: res.aiProvider || '',
             ts: new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })
-          }
-        ]);
+          }, res);
       }
       setStatusMsg(`Analyse terminée (${res.mode}) — modèle 3D B-Rep prêt à contrôler et exporter (.STEP / .STL).`);
     } catch (err) {
@@ -828,9 +903,7 @@ export default function ParametricBuilder3D({ piece, onPublishToOf, onReload }) 
         if (workMode === 'complex') setComplexStep(3);
         setTimeout(() => setCameraView(activeView), 450);
       }
-      setChatMessages(prev => [
-        ...prev,
-        {
+      pushAiMessage({
           role: 'ai',
           text: res.reply || res.changesSummary || 'Bien reçu.',
           thinking: res.thinking || null,
@@ -842,8 +915,7 @@ export default function ParametricBuilder3D({ piece, onPublishToOf, onReload }) 
           model: res.model || '',
           usedVision: Boolean(res.usedVision),
           ts: new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })
-        }
-      ]);
+        }, res);
     } catch (err) {
       setChatError(err.message);
       if (workMode === 'complex' && complexStep === 1) setComplexStep(0);
@@ -889,9 +961,7 @@ export default function ParametricBuilder3D({ piece, onPublishToOf, onReload }) 
         setValidatedByBe(false);
         setTimeout(() => setCameraView(activeView), 450);
       }
-      setChatMessages(prev => [
-        ...prev,
-        {
+      pushAiMessage({
           role: 'ai',
           text: res.reply || 'Modèle 3D construit selon votre fiche validée.',
           modified: Boolean(res.modified),
@@ -900,8 +970,7 @@ export default function ParametricBuilder3D({ piece, onPublishToOf, onReload }) 
           elapsedMs: res.elapsedMs || 0,
           model: res.model || '',
           ts: new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })
-        }
-      ]);
+        }, res);
     } catch (err) {
       setChatError(err.message);
       setComplexStep(2);
@@ -932,17 +1001,14 @@ export default function ParametricBuilder3D({ piece, onPublishToOf, onReload }) 
         setOcctError('');
         setValidatedByBe(false);
       }
-      setChatMessages(prev => [
-        ...prev,
-        {
+      pushAiMessage({
           role: 'ai',
           text: res.reply || 'Erreur OpenCASCADE corrigée automatiquement.',
           thinking: res.thinking || null,
           modified: Boolean(res.modified),
           model: res.model || '',
           ts: new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })
-        }
-      ]);
+        }, res);
     } catch (err) {
       setChatError(err.message);
     } finally {
@@ -1085,17 +1151,14 @@ export default function ParametricBuilder3D({ piece, onPublishToOf, onReload }) 
         if (workMode === 'complex') setComplexStep(4);
         setTimeout(() => setCameraView(activeView), 450);
       }
-      setChatMessages(prev => [
-        ...prev,
-        {
+      pushAiMessage({
           role: 'ai',
           text: res.reply || 'Contrôle visuel terminé.',
           thinking: res.thinking || null,
           modified: Boolean(res.modified),
           model: res.model || '',
           ts: new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })
-        }
-      ]);
+        }, res);
     } catch (err) {
       setChatError(err.message);
     } finally {
@@ -1321,6 +1384,88 @@ export default function ParametricBuilder3D({ piece, onPublishToOf, onReload }) 
     });
   }
 
+  function pushAiMessage(msg, res) {
+    const nextChat = [...(chatRef.current || []), msg];
+    if (!aliveRef.current) {
+      absorbAiResultWhileAway(res, nextChat);
+      return;
+    }
+    setChatMessages(nextChat);
+  }
+
+  // L'IA a répondu alors que l'utilisateur avait déjà quitté le panneau (écran démonté) :
+  // on range sa réponse directement dans le brouillon du poste, sans rien perdre.
+  function absorbAiResultWhileAway(res, nextChat) {
+    if (aliveRef.current) return false;
+    persistStudioDraft({
+      userKey: userKeyRef.current,
+      piece: pieceRef.current,
+      cadSpec: (res && res.cadSpec) || cadSpecRef.current,
+      fiche: (res && res.ficheTechnique) || ficheRef.current,
+      chatMessages: nextChat,
+      owner: sourceIdRef.current
+    });
+    return true;
+  }
+
+  // ---- ENREGISTRER / ANNULER (le travail n'est enregistré que sur demande explicite) ----
+  async function saveDraftToOf() {
+    const target = pieceRef.current;
+    if (!target?.id) {
+      setErrorMsg("Choisissez d'abord un OF dans la liste pour enregistrer.");
+      return;
+    }
+    if (savingStudio) return;
+    setSavingStudio(true);
+    setErrorMsg('');
+    setStatusMsg('');
+    try {
+      await api(`/api/pieces/${target.id}/be-studio`, 'PUT', {
+        cadSpec: cadSpecRef.current,
+        ficheTechnique: ficheRef.current,
+        beChat: lightChatOf(chatRef.current).slice(-40)
+      });
+      const sig = studioSnapshot(cadSpecRef.current, ficheRef.current, chatRef.current);
+      baseSigRef.current = sig;
+      dirtyRef.current = false;
+      setDirtyUi(false);
+      clearDraft(userKeyRef.current, sourceIdRef.current);
+      setStatusMsg(`Dessin et discussion enregistrés dans ${target.id}.`);
+      if (onReload) onReload();
+    } catch (e) {
+      setErrorMsg("Enregistrement impossible : " + (e?.message || 'erreur inconnue'));
+    } finally {
+      setSavingStudio(false);
+    }
+  }
+
+  function cancelDraft() {
+    const target = pieceRef.current;
+    const nextCad = target?.cadSpec || emptySpecForPiece(target);
+    const nextFiche = target?.ficheTechnique || null;
+    const nextChat = Array.isArray(target?.beChat) ? target.beChat : [];
+    baseSigRef.current = studioSnapshot(nextCad, nextFiche, nextChat);
+    dirtyRef.current = false;
+    setDirtyUi(false);
+    setCadSpec(nextCad);
+    setFiche(nextFiche);
+    setChatMessages(nextChat);
+    setSelectedFeatureId(null);
+    setUploadedPlan(null);
+    setChatAttachments([]);
+    setIncludePlanNext(false);
+    setHiddenParts({});
+    setOcctResult(null);
+    setOcctError('');
+    setComplexStep(0);
+    setComplexBrief(null);
+    setValidatedByBe(false);
+    setChatError('');
+    setErrorMsg('');
+    clearDraft(userKeyRef.current, sourceIdRef.current);
+    setStatusMsg(target?.id ? `${target.id} reste comme il était : brouillon annulé.` : 'Brouillon annulé.');
+  }
+
   async function publishToOf(format = 'stl') {
     if (!piece || !onPublishToOf) return;
     if (!validatedByBe) {
@@ -1409,11 +1554,40 @@ export default function ParametricBuilder3D({ piece, onPublishToOf, onReload }) 
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {piece && (
+          {dirtyUi ? (
+            <>
+              <span className="text-[10px] text-amber-300 flex items-center gap-1 px-2 py-1 rounded bg-amber-500/10 border border-amber-500/40">
+                <AlertTriangle className="w-3 h-3" /> Non enregistré
+              </span>
+              <button
+                type="button"
+                onClick={saveDraftToOf}
+                disabled={savingStudio || !piece}
+                title={piece ? `Enregistrer le dessin et la discussion dans ${piece.id}` : "Choisissez d'abord un OF dans la liste pour enregistrer"}
+                className="px-2.5 py-1.5 rounded-[6px] bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+              >
+                <Save className="w-3.5 h-3.5" /> {savingStudio ? 'Enregistrement...' : 'Enregistrer'}
+              </button>
+              <button
+                type="button"
+                onClick={cancelDraft}
+                disabled={savingStudio}
+                title="Tout annuler : l'OF reste comme il était"
+                className="px-2.5 py-1.5 rounded-[6px] bg-[#111821] border border-[#1E2A38] hover:border-red-400 disabled:opacity-40 text-slate-300 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" /> Annuler
+              </button>
+              {!piece && (
+                <span className="text-[10px] text-slate-400">Aucun OF choisi — choisissez un OF pour enregistrer</span>
+              )}
+            </>
+          ) : piece ? (
             <span className="text-[10px] text-slate-400 flex items-center gap-1">
               <Save className="w-3 h-3 text-emerald-400" />
-              {savingStudio ? 'Sauvegarde...' : `Lié à ${piece.id}`}
+              {savingStudio ? 'Enregistrement...' : `Enregistré dans ${piece.id}`}
             </span>
+          ) : (
+            <span className="text-[10px] text-slate-400">Brouillon libre (sans OF)</span>
           )}
           {existingPlanFile && (
             <button

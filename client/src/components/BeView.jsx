@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Save, Upload, FileText, Code2, Box, History, Eye, Trash2, X,
   Plus, CheckCircle2, AlertTriangle, Clock
@@ -21,7 +21,15 @@ function fileToBase64(file) {
 
 export default function BeView({ state, user, reload }) {
   const activePieces = (state.pieces || []).filter(p => !p.archived && p.statut !== 'Refusé');
-  const [selectedPieceId, setSelectedPieceId] = useState('');
+  // OF choisie mémorisé sur le poste (par compte) : on retrouve le même OF au retour dans le panneau.
+  const NO_OF = '__none__';
+  const pieceKey = 'atelier_be_piece_v1:' + (user?.id || 'anon');
+  const [selectedPieceId, setSelectedPieceId] = useState(() => {
+    try { return window.localStorage.getItem(pieceKey) || ''; } catch { return ''; }
+  });
+  useEffect(() => {
+    try { if (selectedPieceId) window.localStorage.setItem(pieceKey, selectedPieceId); } catch {}
+  }, [selectedPieceId]);
   const [viewerFile, setViewerFile] = useState({ url: null, name: '' });
   const [notesByKey, setNotesByKey] = useState({});
   const [uploadingKey, setUploadingKey] = useState('');
@@ -31,7 +39,7 @@ export default function BeView({ state, user, reload }) {
   const [timelinePiece, setTimelinePiece] = useState(null);
   const [toast, setToast] = useState({ type: 'ok', text: '' });
 
-  const selectedPiece = activePieces.find(p => p.id === selectedPieceId) || activePieces[0] || null;
+  const selectedPiece = selectedPieceId === NO_OF ? null : (activePieces.find(p => p.id === selectedPieceId) || activePieces[0] || null);
   const openBeStops = (state.stops || []).filter(s => s.statut === 'Ouvert' && s.cibleRole === 'be');
 
   function notify(text, type = 'ok') {
@@ -222,19 +230,23 @@ export default function BeView({ state, user, reload }) {
 
       {/* PARAMETRIC 3D CAD BUILDER + AI 2D PLAN ANALYZER */}
       <div className="space-y-2">
-        {activePieces.length > 0 && (
+        {activePieces.length > 0 ? (
           <div className="flex flex-wrap items-center gap-2 text-xs">
             <span className="text-slate-400">OF actif dans le modeleur 3D :</span>
             <select
-              value={selectedPiece?.id || ''}
+              value={selectedPiece ? selectedPiece.id : NO_OF}
               onChange={e => setSelectedPieceId(e.target.value)}
               className="p-1.5 rounded bg-[#0B0F14] border border-[#1E2A38] text-white font-mono-num"
             >
               {activePieces.map(p => <option key={p.id} value={p.id}>{p.id} — {p.nom}</option>)}
+              <option value={NO_OF}>— Aucun OF (brouillon libre) —</option>
             </select>
+            <span className="text-[11px] text-slate-500">Le travail reste sur l'écran ; il n'est enregistré dans l'OF que quand vous cliquez sur « Enregistrer ».</span>
           </div>
+        ) : (
+          <div className="text-[11px] text-slate-400">Aucun OF pour l'instant : le modeleur 3D est en brouillon libre (rien n'est perdu, vous pourrez l'enregistrer dans un OF plus tard).</div>
         )}
-        <ParametricBuilder3D piece={selectedPiece} onPublishToOf={publishParametric3D} onReload={reload} />
+        <ParametricBuilder3D piece={selectedPiece} user={user} onPublishToOf={publishParametric3D} onReload={reload} />
       </div>
 
       {/* 3D VIEWER FOR UPLOADED .STEP / .STL + MATERIAL CALCULATOR */}
