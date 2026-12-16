@@ -6,7 +6,7 @@ import {
   Bot, CheckCircle, Plus, FolderCheck, UserPlus, ShoppingCart,
   FileText, FileSpreadsheet, Archive, Download, X, Database, Edit3, Check,
   AlertTriangle, Layers, Image, Activity, Wrench, Filter, ShieldAlert, ArchiveRestore,
-  Clock, Upload, Sparkles, Eye, EyeOff, KeyRound, Trash2, RefreshCw
+  Clock, Upload, Sparkles, Eye, EyeOff, KeyRound, Trash2, RefreshCw, Tv
 } from 'lucide-react';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
@@ -71,6 +71,32 @@ export default function DirectionView({ state, user, reload, activePanel = 'over
   const [editingUserId, setEditingUserId] = useState(null);
   const [editUserForm, setEditUserForm] = useState({ nom: '', role: 'operateur', password: '', actif: true });
 
+  // Écran TV : code d'appairage (le directeur génère, la TV tape le code une seule fois)
+  const [tvPairing, setTvPairing] = useState(null);
+  const [tvPair, setTvPair] = useState(null);
+  const [tvPairError, setTvPairError] = useState('');
+  const [tvPairBusy, setTvPairBusy] = useState(false);
+
+  async function loadTvPairing() {
+    try { setTvPairing(await api('/api/tv/pairing/status')); } catch {}
+  }
+  async function generateTvCode() {
+    setTvPairBusy(true); setTvPairError('');
+    try {
+      const data = await api('/api/tv/pairing/code', 'POST', {});
+      setTvPair({ code: data.code, expiresAt: data.expiresAt });
+      loadTvPairing();
+    } catch (e) { setTvPairError(e.message || 'Impossible de générer le code TV.'); }
+    finally { setTvPairBusy(false); }
+  }
+  async function revokeTvSessions() {
+    if (!window.confirm('Déconnecter tous les écrans TV ? Un nouveau code sera nécessaire sur chaque TV.')) return;
+    setTvPairBusy(true); setTvPairError('');
+    try { await api('/api/tv/pairing/revoke', 'POST', {}); setTvPair(null); loadTvPairing(); }
+    catch (e) { setTvPairError(e.message || 'Impossible de déconnecter les écrans TV.'); }
+    finally { setTvPairBusy(false); }
+  }
+
   // Directeur Multi-Provider AI Vault Settings
   const [aiMeta, setAiMeta] = useState(null);
   const [editingProfileId, setEditingProfileId] = useState(null);
@@ -92,6 +118,7 @@ export default function DirectionView({ state, user, reload, activePanel = 'over
 
   useEffect(() => {
     if (activePanel === 'admin' && user?.role === 'directeur') {
+      loadTvPairing();
       loadAiSettings();
     }
   }, [activePanel, user?.role]);
@@ -1598,6 +1625,42 @@ export default function DirectionView({ state, user, reload, activePanel = 'over
                 </div>
               ))}
             </div>
+          </div>
+
+          <div className="cyber-card p-4 flex flex-col space-y-3">
+            <h3 className="font-semibold text-sm flex items-center gap-2"><Tv className="w-4 h-4 text-[#22D3EE]" /> Écran TV de l’atelier</h3>
+            <p className="text-[11px] text-slate-400">
+              Sur la TV (ou un boîtier relié à la TV), ouvrez <code className="text-[#22D3EE]">/tv</code> puis tapez le code ci-dessous avec la télécommande.
+              Une seule fois : ensuite l’écran se connecte seul, se met en plein écran et s’adapte à la taille de la TV (aucune souris nécessaire).
+            </p>
+            <div className="flex flex-wrap gap-2 items-center">
+              <a href="/tv" target="_blank" rel="noreferrer" className="px-3 py-1.5 rounded-[6px] bg-[#111821] border border-[#1E2A38] hover:border-[#22D3EE] text-slate-200 text-xs flex items-center gap-1.5">
+                <Tv className="w-3.5 h-3.5" /> Ouvrir la page TV (/tv)
+              </a>
+              <button type="button" disabled={tvPairBusy} onClick={generateTvCode} className="px-3 py-1.5 rounded-[6px] bg-[#22D3EE] text-[#0B0F14] font-semibold text-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-60">
+                <KeyRound className="w-3.5 h-3.5" /> {tvPairBusy ? '…' : tvPair ? 'Nouveau code' : 'Générer un code TV'}
+              </button>
+              {tvPairing?.tv && (
+                <button type="button" disabled={tvPairBusy} onClick={revokeTvSessions} className="px-3 py-1.5 rounded-[6px] bg-red-500/10 border border-red-500/40 text-red-300 text-xs cursor-pointer disabled:opacity-60">
+                  Déconnecter les TV
+                </button>
+              )}
+            </div>
+            {tvPair && (
+              <div className="p-3 rounded-[6px] bg-[#0B0F14] border border-[#22D3EE]/40 text-center" role="status">
+                <div className="text-[10px] uppercase tracking-widest text-slate-400 mb-1">Code à taper sur la TV</div>
+                <div className="text-3xl font-bold tracking-[0.2em] text-[#22D3EE] font-mono-num">{tvPair.code}</div>
+                <div className="text-[11px] text-slate-400 mt-1">
+                  Valable 10 minutes · à usage unique{tvPair.expiresAt ? ` · expire à ${new Date(tvPair.expiresAt).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}` : ''}
+                </div>
+              </div>
+            )}
+            {tvPairError && <div className="text-[11px] text-red-300" role="alert">{tvPairError}</div>}
+            {tvPairing?.tv ? (
+              <div className="text-[11px] text-emerald-300">Un écran TV est déjà appairé (dernière connexion : {new Date(tvPairing.tv.lastLoginAt).toLocaleString('fr-FR')}).</div>
+            ) : (
+              <div className="text-[11px] text-slate-500">Aucun écran TV appairé pour le moment.</div>
+            )}
           </div>
 
           <div className="cyber-card p-4 flex flex-col space-y-3">

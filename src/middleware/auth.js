@@ -66,6 +66,13 @@ async function auth(req, res, next) {
   }
   // Always hydrate live user from DB so renames/role changes/deactivations take effect immediately
   const liveUser = await queryOne('SELECT id, nom, username, role, actif FROM users WHERE id = ?', [session.id]);
+  // Écrans TV : un directeur peut déconnecter tous les écrans (jetons émis avant la révocation refusés).
+  if (liveUser && liveUser.role === 'tv') {
+    const revoked = await queryOne("SELECT value FROM atelier_settings WHERE \"key\" = 'tv_sessions_revoked_at'");
+    if (Number(revoked?.value || 0) > 0 && Number(session.iat || 0) <= Number(revoked.value)) {
+      return res.status(401).json({ error: 'Session TV expirée ou non autorisée' });
+    }
+  }
   if (!liveUser || !liveUser.actif) {
     return res.status(401).json({ error: 'Compte introuvable ou désactivé' });
   }

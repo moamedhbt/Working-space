@@ -39,6 +39,21 @@ router.get('/tv', (req, res) => {
 });
 
 // Dedicated, read-only display projection. Never expose drafts, prices or file details.
+// --- Appairage de l'écran TV (code court généré par le directeur, échangé une fois par la TV) ---
+const tvPairing=require('../services/tvPairing');
+router.get('/tv/pairing/status', auth, requireRole('directeur'), async (req,res,next)=>{
+  try{res.set('Cache-Control','no-store');res.json(await tvPairing.pairingStatus())}catch(e){next(e)}
+});
+router.post('/tv/pairing/code', auth, requireRole('directeur'), async (req,res,next)=>{
+  try{res.set('Cache-Control','no-store');res.json(await tvPairing.createPairingCode(req.user))}catch(e){next(e)}
+});
+router.post('/tv/pairing/exchange', async (req,res,next)=>{
+  try{res.set('Cache-Control','no-store');const out=await tvPairing.exchangeCode(req.body?.code);if(!out.ok)return res.status(401).json({error:out.error});res.json(out)}catch(e){next(e)}
+});
+router.post('/tv/pairing/revoke', auth, requireRole('directeur'), async (req,res,next)=>{
+  try{res.set('Cache-Control','no-store');res.json(await tvPairing.revokeAllTvSessions(req.user))}catch(e){next(e)}
+});
+
 router.get('/tv/board', auth, async (req,res)=>{
   const machines=await queryAll('SELECT id,nom,type,enPanne FROM machines WHERE actif=1 ORDER BY nom');
   const pieces=await getEnrichedPieces("WHERE p.archived=0 AND p.statut NOT IN ('Clôturé','Refusé')");
