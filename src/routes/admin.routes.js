@@ -90,6 +90,15 @@ router.get('/admin/ai-usage',auth,requireRole('directeur'),async (req,res)=>{
  const users=await queryAll(`SELECT u.id,u.nom,u.role,u.actif,COALESCE(l.dailyLimit,0) AS dailyLimit,COALESCE(a.inputTokens,0) AS inputTokens,COALESCE(a.outputTokens,0) AS outputTokens,COALESCE(a.totalTokens,0) AS totalTokens,COALESCE(a.calls,0) AS calls,COALESCE(a.unknownCalls,0) AS unknownCalls FROM users u LEFT JOIN ai_user_limits l ON l.userId=u.id LEFT JOIN ai_daily_usage a ON a.userId=u.id AND a.day=? WHERE u.role<>'tv' ORDER BY u.nom`,[today]);
  res.json({day:today,timezone:'Africa/Algiers',users});
 });
+// Compteur de tokens par FOURNISSEUR IA enregistré (aujourd'hui + historique 30 jours).
+router.get('/admin/ai-usage/providers',auth,requireRole('directeur'),async (req,res)=>{
+ const rows=await queryAll(`SELECT p.providerid AS "providerId",p.label,p.provider,p.day,p.inputtokens AS "inputTokens",p.outputtokens AS "outputTokens",p.totaltokens AS "totalTokens",p.calls,p.unknowncalls AS "unknownCalls",u.nom AS "userNom",p.userid AS "userId"
+   FROM ai_provider_usage p JOIN users u ON u.id=p.userid
+   WHERE p.day >= to_char((now() AT TIME ZONE 'Africa/Algiers')::date - 29, 'YYYY-MM-DD')
+   ORDER BY p.day DESC, p.totaltokens DESC`);
+ const pub=await require('../db/database').getAiSettingsPublic();
+ res.json({day:usageDay(),timezone:'Africa/Algiers',rows:rows.map(r=>({userId:r.userId,userNom:r.userNom,providerId:r.providerId,label:r.label,provider:r.provider,day:r.day,inputTokens:Number(r.inputTokens)||0,outputTokens:Number(r.outputTokens)||0,totalTokens:Number(r.totalTokens)||0,calls:Number(r.calls)||0,unknownCalls:Number(r.unknownCalls)||0})),profiles:(pub.profiles||[]).map(p=>({id:p.id,label:p.label,provider:p.provider,enabled:p.enabled===false?false:true,isActive:!!p.isActive}))});
+});
 router.put('/admin/ai-usage/:userId/limit',auth,requireRole('directeur'),async (req,res)=>{
  const {dailyLimit}=req.body||{};const id=req.params.userId;
  if(!await queryOne('SELECT id FROM users WHERE id=?',[id]))return res.status(404).json({error:'Utilisateur introuvable.'});

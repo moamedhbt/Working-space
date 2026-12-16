@@ -326,7 +326,15 @@ async function resolveRuntimeAiConfig(override = null) {
     else if (apiKey.startsWith('nvapi-')) resolvedProvider = 'nvidia';
     else resolvedProvider = 'openai';
   }
-  return { provider, resolvedProvider, apiKey, model, baseUrl, source: 'override' };
+  const overrideProfile = override.profileId ? (await getAiProfileById(override.profileId) || null) : null;
+  return { provider, resolvedProvider, apiKey, model, baseUrl, source: 'override', profileId: override.profileId || '', label: overrideProfile?.label || '' };
+}
+
+// Identité du fournisseur pour le compteur de tokens par fournisseur.
+function usageMetaFor(cfg) {
+  const providerId = cfg.profileId ? String(cfg.profileId) : (cfg.source === 'env' ? `env:${cfg.resolvedProvider || 'inconnu'}` : 'test');
+  const label = cfg.label || (providerId === 'test' ? 'Test (non enregistré)' : (providerId.startsWith('env:') ? `Clé Render (${cfg.resolvedProvider || ''})` : ''));
+  return { providerId, label, provider: cfg.resolvedProvider || '' };
 }
 
 async function callConfiguredAiRaw({ promptText, buffer = null, mimeType = 'image/jpeg', images = [], overrideConfig = null, expectJson = true, deepThinking = false, imageDetail = 'auto', maxTokens = 8192 }) {
@@ -370,7 +378,7 @@ async function callConfiguredAiRaw({ promptText, buffer = null, mimeType = 'imag
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ contents: [{ parts }], generationConfig })
-      },provider);
+      },provider,usageMetaFor(cfg));
       const json = await res.json().catch(() => ({}));
       return { ok: res.ok, status: res.status, json, model: cleanMdl };
     };
@@ -449,7 +457,7 @@ async function callConfiguredAiRaw({ promptText, buffer = null, mimeType = 'imag
           'anthropic-version': '2023-06-01'
         },
         body: JSON.stringify(body)
-      },provider);
+      },provider,usageMetaFor(cfg));
       const json = await res.json().catch(() => ({}));
       return { ok: res.ok, status: res.status, json };
     };
@@ -527,7 +535,7 @@ async function callConfiguredAiRaw({ promptText, buffer = null, mimeType = 'imag
       method: 'POST',
       headers,
       body: JSON.stringify(payload)
-    },provider);
+    },provider,usageMetaFor(cfg));
     const json = await res.json().catch(() => ({}));
     return { ok: res.ok, status: res.status, json };
   };
