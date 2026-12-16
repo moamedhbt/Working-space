@@ -306,21 +306,22 @@ router.get('/state', auth, async (req, res) => {
   });
 });
 
-router.post('/pieces', auth, requireRole('directeur', 'chef', 'be'), async (req, res) => {
-  const b = req.body || {};
+// Création d'un OF — logique partagée par la route POST /pieces et par l'assistant IA.
+// Renvoie { ok, id, validationDirection } ou { error, status }.
+async function createPieceFromInput(req, b) {
   if (!b.nom || !String(b.nom).trim()) {
-    return res.status(400).json({ error: 'Le nom de la pièce est requis' });
+    return { error: 'Le nom de la pièce est requis', status: 400 };
   }
 
   const requestedType = b.typeMachine === undefined ? '' : typeof b.typeMachine === 'string' ? b.typeMachine.trim() : null;
-  if (requestedType === null || requestedType.length > 150 || (requestedType && !await queryOne('SELECT id FROM machines WHERE actif=1 AND type=?',[requestedType]))) return res.status(400).json({error:'Type de machine actif invalide.'});
+  if (requestedType === null || requestedType.length > 150 || (requestedType && !await queryOne('SELECT id FROM machines WHERE actif=1 AND type=?',[requestedType]))) return { error: 'Type de machine actif invalide.', status: 400 };
   const id = await getNextOfId();
   const defaultMach = requestedType ? await queryOne('SELECT id FROM machines WHERE actif = 1 AND type = ? ORDER BY id LIMIT 1',[requestedType]) : await queryOne('SELECT id FROM machines WHERE actif = 1 ORDER BY id LIMIT 1');
   const defaultOp = await queryOne("SELECT id FROM users WHERE role = 'operateur' AND actif = 1 ORDER BY id LIMIT 1");
 
   const requestedMachine = await resolveMachineId(b.machineId, b.machine);
   const matchingMachine = requestedMachine && (!requestedType || await queryOne('SELECT id FROM machines WHERE id=? AND type=? AND actif=1',[requestedMachine,requestedType]));
-  if (b.estRepriseEnCours && requestedType && !matchingMachine) return res.status(400).json({error:'Pour une reprise, choisissez la machine réelle du type indiqué.'});
+  if (b.estRepriseEnCours && requestedType && !matchingMachine) return { error: 'Pour une reprise, choisissez la machine réelle du type indiqué.', status: 400 };
   const machineId = (matchingMachine ? requestedMachine : null) || defaultMach?.id || null;
   const operateurId = await resolveOperateurId(b.operateurId, b.operateur) || defaultOp?.id || null;
   const quantitePrevue = Math.max(1, parseInt(b.quantitePrevue || 10, 10) || 10);
@@ -467,7 +468,13 @@ router.post('/pieces', auth, requireRole('directeur', 'chef', 'be'), async (req,
       ? `Créé par ${req.user.nom} (${req.user.role}) — en attente de validation Directeur`
       : `Validé Direction · Délai ${delai}`
   );
-  res.status(201).json({ ok: true, id, validationDirection: !!validationDirection });
+  return { ok: true, id, validationDirection: !!validationDirection };
+}
+
+router.post('/pieces', auth, requireRole('directeur', 'chef', 'be'), async (req, res) => {
+  const result = await createPieceFromInput(req, req.body || {});
+  if (result.error) return res.status(result.status || 400).json({ error: result.error });
+  res.status(201).json({ ok: true, id: result.id, validationDirection: !!result.validationDirection });
 });
 
 router.post('/upload', auth, (req, res) => {
@@ -1302,3 +1309,4 @@ router.post('/pieces/:id/:action', auth, async (req, res) => {
 });
 
 module.exports = router;
+module.exports.createPieceFromInput = createPieceFromInput;
