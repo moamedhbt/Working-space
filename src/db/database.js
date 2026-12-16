@@ -50,7 +50,8 @@ const AI_PROVIDERS_META = [
   { id: 'qwen', label: 'Alibaba Qwen Officiel (International / Singapour)', defaultModel: 'qwen3.8-flash', defaultBaseUrl: 'https://dashscope-intl.aliyuncs.com/compatible-mode/v1', note: 'API officielle Alibaba Cloud Model Studio (qwen3.8-flash, qwen3.8-max, qwen-vl-max)' },
   { id: 'qwen_us', label: 'Alibaba Qwen Officiel (Région US / Virginie)', defaultModel: 'qwen3.8-flash', defaultBaseUrl: 'https://dashscope-us.aliyuncs.com/compatible-mode/v1', note: 'Clé Alibaba Cloud créée en région US (Virginie)' },
   { id: 'qwen_cn', label: 'Alibaba Qwen Officiel (Région Chine / Pékin)', defaultModel: 'qwen3.8-flash', defaultBaseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1', note: 'Clé Alibaba Cloud créée en région Chine continentale' },
-  { id: 'openrouter', label: 'OpenRouter (1 clé → tous les modèles)', defaultModel: 'qwen/qwen3.8-27b:free', defaultBaseUrl: '', note: 'Permet de tester Qwen, Gemini, Claude, GPT ou des modèles :free avec une seule clé' },
+  { id: 'openrouter', label: 'OpenRouter (1 clé → tous les modèles)', defaultModel: 'nvidia/nemotron-3.5-super-vl:free', defaultBaseUrl: '', note: 'Permet de tester Qwen, Gemini, Claude, GPT ou des modèles :free avec une seule clé. ⚠️ Choisissez un modèle de DISCUSSION (pas les modèles « decision », « toolcall » ou « embed »)' },
+  { id: 'nvidia', label: 'NVIDIA NIM (clé nvapi-…)', defaultModel: 'nvidia/nemotron-3.5-super-vl-120b-a12b', defaultBaseUrl: 'https://integrate.api.nvidia.com/v1', note: 'Clé créée sur build.nvidia.com (commence par nvapi-). Modèle conseillé : nvidia/nemotron-3.5-super-vl-120b-a12b (lit les images)' },
   { id: 'gemini', label: 'Google Gemini (AI Studio)', defaultModel: 'gemini-3.8-flash', defaultBaseUrl: '', note: 'Lit directement images JPG/PNG et PDF nativement' },
   { id: 'openai', label: 'OpenAI (GPT-4o / GPT-4o-mini)', defaultModel: 'gpt-4o-mini', defaultBaseUrl: '', note: 'Très fiable sur plans mécaniques et JSON structuré' },
   { id: 'anthropic', label: 'Anthropic Claude (Sonnet 4)', defaultModel: 'claude-sonnet-4-20250514', defaultBaseUrl: '', note: 'Excellente compréhension technique & CAO' },
@@ -74,6 +75,7 @@ function resolveProviderId(provider, apiKey = '') {
     if (apiKey.startsWith('sk-ant-')) return 'anthropic';
     if (apiKey.startsWith('sk-or-')) return 'openrouter';
     if (apiKey.startsWith('gsk_')) return 'groq';
+    if (apiKey.startsWith('nvapi-')) return 'nvidia';
     return 'openai';
   }
   return p;
@@ -257,7 +259,7 @@ async function getAiSettings() {
     return { profileId: '', label: 'Anthropic (ENV)', provider: 'anthropic', resolvedProvider: 'anthropic', apiKey: process.env.ANTHROPIC_API_KEY, model: dbModel || 'claude-sonnet-4-20250514', baseUrl: '', source: 'env' };
   }
   if (process.env.OPENROUTER_API_KEY) {
-    return { profileId: '', label: 'OpenRouter (ENV)', provider: 'openrouter', resolvedProvider: 'openrouter', apiKey: process.env.OPENROUTER_API_KEY, model: dbModel || 'qwen/qwen3.8-27b:free', baseUrl: '', source: 'env' };
+    return { profileId: '', label: 'OpenRouter (ENV)', provider: 'openrouter', resolvedProvider: 'openrouter', apiKey: process.env.OPENROUTER_API_KEY, model: dbModel || 'nvidia/nemotron-3.5-super-vl:free', baseUrl: '', source: 'env' };
   }
   if (process.env.GROQ_API_KEY) {
     return { profileId: '', label: 'Groq (ENV)', provider: 'groq', resolvedProvider: 'groq', apiKey: process.env.GROQ_API_KEY, model: dbModel || 'meta-llama/llama-4-scout-17b-16e-instruct', baseUrl: '', source: 'env' };

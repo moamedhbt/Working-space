@@ -300,7 +300,8 @@ function defaultModelForProvider(provider) {
   if (provider === 'gemini') return 'gemini-3.5-flash';
   if (provider === 'openai') return 'gpt-4o-mini';
   if (provider === 'anthropic') return 'claude-sonnet-4-20250514';
-  if (provider === 'openrouter') return 'qwen/qwen3.8-27b:free';
+  if (provider === 'openrouter') return 'nvidia/nemotron-3.5-super-vl:free';
+  if (provider === 'nvidia') return 'nvidia/nemotron-3.5-super-vl-120b-a12b';
   if (provider === 'groq') return 'meta-llama/llama-4-scout-17b-16e-instruct';
   return 'gpt-4o-mini';
 }
@@ -322,6 +323,7 @@ async function resolveRuntimeAiConfig(override = null) {
     else if (apiKey.startsWith('sk-ant-')) resolvedProvider = 'anthropic';
     else if (apiKey.startsWith('sk-or-')) resolvedProvider = 'openrouter';
     else if (apiKey.startsWith('gsk_')) resolvedProvider = 'groq';
+    else if (apiKey.startsWith('nvapi-')) resolvedProvider = 'nvidia';
     else resolvedProvider = 'openai';
   }
   return { provider, resolvedProvider, apiKey, model, baseUrl, source: 'override' };
@@ -477,6 +479,8 @@ async function callConfiguredAiRaw({ promptText, buffer = null, mimeType = 'imag
     headers['X-Title'] = 'Atelier Manager Pro';
   } else if (provider === 'groq') {
     endpoint = 'https://api.groq.com/openai/v1/chat/completions';
+  } else if (provider === 'nvidia') {
+    endpoint = 'https://integrate.api.nvidia.com/v1/chat/completions';
   } else if (provider === 'custom') {
     if (!cfg.baseUrl) throw new Error('URL de base requise pour un endpoint personnalisé');
     const clean = cfg.baseUrl.replace(/\/+$/, '');
@@ -538,7 +542,7 @@ async function callConfiguredAiRaw({ promptText, buffer = null, mimeType = 'imag
     const safeCap = /max_tokens|token/i.test(errTxt) ? 4096 : maxTokens;
     attempt = await callOpenAiStyle('omit', safeCap);
   }
-  if (!attempt.ok) throw new Error(attempt.json?.error?.message || `${provider} HTTP ${attempt.status}`);
+  if (!attempt.ok) throw new Error(friendlyAiError(attempt.json?.error?.message || `${provider} HTTP ${attempt.status}`, model, provider));
   const choice0 = attempt.json?.choices?.[0] || {};
   const msgObj = choice0.message || {};
   const txt = msgObj.content || '';
@@ -598,6 +602,7 @@ async function listAvailableModels(overrideConfig = null) {
   if (cfg.apiKey) headers.Authorization = `Bearer ${cfg.apiKey}`;
   if (provider === 'openrouter') endpoint = 'https://openrouter.ai/api/v1/models';
   else if (provider === 'groq') endpoint = 'https://api.groq.com/openai/v1/models';
+  else if (provider === 'nvidia') endpoint = 'https://integrate.api.nvidia.com/v1/models';
   else if (provider === 'custom') {
     if (!cfg.baseUrl) throw new Error('URL de base requise');
     endpoint = `${cfg.baseUrl.replace(/\/+$/, '').replace(/\/chat\/completions$/, '')}/models`;
@@ -605,8 +610,38 @@ async function listAvailableModels(overrideConfig = null) {
   const res = await fetch(endpoint, { headers });
   const json = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(json?.error?.message || `${provider} HTTP ${res.status}`);
-  const models = (json.data || []).map(m => m.id).filter(Boolean).slice(0, 40);
-  return { ok: true, provider, models };
+  let models = (json.data || []).map(m => m.id).filter(Boolean);
+  if (provider === 'openrouter' || provider === 'nvidia') {
+    // Ne proposer QUE les modèles de discussion (texte/image) : les modèles « decision », « toolcall »,
+    // « embed », « guard », « reward »… ne fonctionnent pas sur l'endpoint chat/completions.
+    models = models.filter(id => !NON_CHAT_MODEL_RE.test(id));
+    // Les offres gratuites en tête : c'est ce que l'utilisateur cherche en premier
+    models = [...models.filter(id => id.endsWith(':free')), ...models.filter(id => !id.endsWith(':free'))];
+  }
+  return { ok: true, provider, models: models.slice(0, 40) };
+}
+
+// Modèles qui ne sont PAS des modèles de discussion (endpoint chat/completions interdit)
+const NON_CHAT_MODEL_RE = /(decision|toolcall|tool-call|embed|rerank|reward|guard|moderation|pii|safety|nemo-?guard|parse|classifier|ranking)/i;
+function friendlyAiError(message, model, provider) {
+  const msg = String(message || '');
+  // Ordre important : d'abord les erreurs de CLÉ, ensuite les erreurs de MODÈLE.
+  if (/User not found|No auth credentials|invalid api key|incorrect api key|Authorization failed|\b401\b|\b403\b/i.test(msg) && !/decision|toolcall/i.test(msg)) {
+    if (provider === 'nvidia' || /nvidia/i.test(provider || ''))
+      return `Clé NVIDIA refusée (${msg}). Vérifiez qu'elle commence par nvapi- et qu'elle est active sur build.nvidia.com (elle a peut-être été révoquée ou mal copiée).`;
+    if (provider === 'openrouter')
+      return `Clé OpenRouter refusée (${msg}). Vérifiez la clé sur openrouter.ai/keys (elle commence par sk-or-).`;
+    return `Clé API refusée (${msg}). Vérifiez la clé du fournisseur choisi.`;
+  }
+  if (/requires a non-empty 'tools' array|toolcall model/i.test(msg))
+    return `Le modèle « ${model} » est un outil interne (toolcall), pas un modèle de discussion. Choisissez par exemple nvidia/nemotron-3.5-super-vl:free, google/gemma-4-26b-a4b-it:free ou z-ai/glm-5.3:free.`;
+  if (/decisions model|\/api\/v1\/decisions/i.test(msg))
+    return `Le modèle « ${model} » est un modèle de décision (decision), pas un modèle de discussion : il ne peut pas répondre ici. Choisissez par exemple nvidia/nemotron-3.5-super-vl:free, google/gemma-4-26b-a4b-it:free ou z-ai/glm-5.3:free.`;
+  if (/is not a valid model|not found|No endpoints found|does not exist|unknown model/i.test(msg) && /:free/i.test(model))
+    return `Le modèle gratuit « ${model} » n'existe plus sur OpenRouter (les offres :free changent souvent). Cliquez sur « Lister mes modèles » pour voir ceux disponibles aujourd'hui, ou utilisez nvidia/nemotron-3.5-super-vl:free.`;
+  if (/^nvidia HTTP 403$/i.test(msg) || /^\w+ HTTP 403$/i.test(msg))
+    return `Accès refusé par ${provider || 'le fournisseur'} (HTTP 403) : la clé est probablement invalide ou expirée.`;
+  return msg;
 }
 
 async function testAiConnection(overrideConfig = null) {
@@ -615,11 +650,16 @@ async function testAiConnection(overrideConfig = null) {
   if (!cfg.resolvedProvider || cfg.resolvedProvider === 'offline' || (!cfg.apiKey && cfg.resolvedProvider !== 'custom')) {
     return { ok: false, error: 'Aucune clé API configurée (mode hors-ligne actif).' };
   }
-  const resp = await callConfiguredAiRaw({
-    promptText: 'Réponds uniquement en JSON valide : {"status":"ok","message":"Connexion IA opérationnelle"}',
-    overrideConfig,
-    expectJson: false
-  });
+  let resp;
+  try {
+    resp = await callConfiguredAiRaw({
+      promptText: 'Réponds uniquement en JSON valide : {"status":"ok","message":"Connexion IA opérationnelle"}',
+      overrideConfig,
+      expectJson: false
+    });
+  } catch (e) {
+    return { ok: false, provider: cfg.resolvedProvider, model: cfg.model || '', error: String(e.message || e) };
+  }
   return {
     ok: true,
     provider: resp.provider,

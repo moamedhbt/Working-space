@@ -1497,6 +1497,7 @@ export default function DirectionView({ state, user, reload, activePanel = 'over
                       { id: 'openai', label: 'OpenAI (GPT-4o / GPT-4o-mini)' },
                       { id: 'anthropic', label: 'Anthropic Claude (Sonnet 4)' },
                       { id: 'groq', label: 'Groq (Vision rapide)' },
+                      { id: 'nvidia', label: 'NVIDIA NIM (clé nvapi-…)' },
                       { id: 'custom', label: 'Endpoint personnalisé (Compatible OpenAI / Ollama)' }
                     ]).map(p => (
                       <option key={p.id} value={p.id}>{p.label}</option>
@@ -1528,7 +1529,8 @@ export default function DirectionView({ state, user, reload, activePanel = 'over
                       aiForm.provider === 'gemini' ? 'gemini-3.8-flash' :
                       aiForm.provider === 'openai' ? 'gpt-4o-mini' :
                       aiForm.provider === 'anthropic' ? 'claude-sonnet-4-20250514' :
-                      aiForm.provider === 'openrouter' ? 'qwen/qwen3.8-27b:free' :
+                      aiForm.provider === 'openrouter' ? 'nvidia/nemotron-3.5-super-vl:free' :
+                      aiForm.provider === 'nvidia' ? 'nvidia/nemotron-3.5-super-vl-120b-a12b' :
                       'Modèle par défaut'
                     }
                     className="w-full p-2 rounded-[6px] bg-[#111821] border border-[#1E2A38] text-white font-mono-num"
