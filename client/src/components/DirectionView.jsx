@@ -605,16 +605,32 @@ export default function DirectionView({ state, user, reload, activePanel = 'over
     }
   }
 
+  // Filet de sécurité : télécharge la sauvegarde ZIP de l'état ACTUEL avant de restaurer.
+  // Le contenu est généré par le serveur AVANT la restauration ; si ça échoue, on n'écrase rien.
+  async function downloadSafetyBackup() {
+    const response = await fetch('/api/admin/download-full-backup', { headers: { Authorization: `Bearer ${getAuthToken()}` } });
+    if (!response.ok) { let e; try { e = await response.json(); } catch {} throw new Error(e?.error || 'Sauvegarde de sécurité impossible : restauration annulée.'); }
+    const blob = await response.blob();
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = `AVANT-RESTAURATION-${stamp}.zip`; a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+    return a.download;
+  }
+
   async function handleRestoreDb(e) {
     const file = e.target.files?.[0];
     if (!file) return;
     const isZip = /\.zip$/i.test(file.name) || file.type === 'application/zip' || file.type === 'application/x-zip-compressed';
     if (isZip) {
-      if (!window.confirm(`Restaurer TOUT depuis l'archive "${file.name}" ?\n\n• La base sera remplacée par celle de l'archive.\n• Les fichiers (photos, plans…) actuels seront remplacés par ceux de l'archive (une copie de l'ancien dossier est conservée sur le serveur).\n• Une copie de sécurité de la base est créée avant.`)) {
+      if (!window.confirm(`Restaurer TOUT depuis l'archive "${file.name}" ?\n\n• AVANT de restaurer, une sauvegarde ZIP de l'état actuel sera téléchargée (AVANT-RESTAURATION-….zip) : si vous regrettez, vous pourrez restaurer ce fichier.\n• La base sera remplacée par celle de l'archive.\n• Les fichiers (photos, plans…) actuels seront remplacés par ceux de l'archive.`)) {
         e.target.value = '';
         return;
       }
       try {
+        setBackupNotice('Téléchargement de la sauvegarde de sécurité…');
+        await downloadSafetyBackup();
         setBackupNotice('Restauration complète en cours…');
         const buf = await file.arrayBuffer();
         const res = await fetch('/api/admin/restore-full', { method: 'POST', headers: { Authorization: `Bearer ${getAuthToken()}`, 'Content-Type': 'application/zip' }, body: buf });
@@ -631,11 +647,14 @@ export default function DirectionView({ state, user, reload, activePanel = 'over
       }
       return;
     }
-    if (!window.confirm(`Restaurer la base de données depuis "${file.name}" ? (La base actuelle sera remplacée ; la copie de sécurité créée sur ce serveur peut disparaître. Les fichiers ne seront pas restaurés : pour les fichiers, utilisez l'archive ZIP.)`)) {
+    if (!window.confirm(`Restaurer la base de données depuis "${file.name}" ?\n\n• AVANT de restaurer, une sauvegarde ZIP de l'état actuel sera téléchargée (AVANT-RESTAURATION-….zip) : si vous regrettez, vous pourrez restaurer ce fichier.\n• Les fichiers (photos, plans…) ne sont pas touchés par cette restauration JSON : pour les fichiers, utilisez l'archive ZIP.`)) {
       e.target.value = '';
       return;
     }
     try {
+      setBackupNotice('Téléchargement de la sauvegarde de sécurité…');
+      await downloadSafetyBackup();
+      setBackupNotice('Restauration de la base en cours…');
       const base64 = await new Promise((resolve, reject) => {
         const r = new FileReader();
         r.onload = () => resolve(r.result);
