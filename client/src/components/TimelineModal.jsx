@@ -40,7 +40,7 @@ export default function TimelineModal({ piece, onClose }) {
         <div className="flex-1 overflow-y-auto px-4 py-3 space-y-4">
           {/* PIPELINE */}
           <div>
-            <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 mb-2">Avancement Dossier Unique</div>
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-2">Avancement Dossier Unique</div>
             <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
               {steps.map(s => (
                 <div
@@ -62,7 +62,7 @@ export default function TimelineModal({ piece, onClose }) {
 
           {/* LINKED FILES */}
           <div className="space-y-1.5">
-            <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 flex items-center gap-1">
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 flex items-center gap-1">
               <FileText className="w-3.5 h-3.5 text-[#22D3EE]" /> Fichiers liés au dossier ({files.length})
             </div>
             {files.length === 0 ? (
@@ -91,7 +91,7 @@ export default function TimelineModal({ piece, onClose }) {
           {/* OPERATIONS */}
           {(piece.operations || []).length > 0 && (
             <div className="space-y-1.5">
-              <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 flex items-center gap-1">
+              <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 flex items-center gap-1">
                 <Layers className="w-3.5 h-3.5 text-[#22D3EE]" /> Gamme ({piece.opsTerminees}/{piece.opsTotal} op.)
               </div>
               <div className="space-y-1">
@@ -112,7 +112,7 @@ export default function TimelineModal({ piece, onClose }) {
           {/* STOPS / BLOCKERS */}
           {stops.length > 0 && (
             <div className="space-y-1.5">
-              <div className="text-[10px] font-semibold uppercase tracking-wider text-amber-400 flex items-center gap-1">
+              <div className="text-[11px] font-semibold uppercase tracking-wider text-amber-400 flex items-center gap-1">
                 <AlertTriangle className="w-3.5 h-3.5" /> Arrêts & Blocages signalés ({stops.length})
               </div>
               <div className="space-y-1">
@@ -148,7 +148,7 @@ export default function TimelineModal({ piece, onClose }) {
 
           {/* CHRONOLOGICAL TIMELINE */}
           <div className="space-y-2">
-            <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 flex items-center gap-1">
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 flex items-center gap-1">
               <Clock className="w-3.5 h-3.5 text-[#22D3EE]" /> Historique complet de la pièce ({events.length})
             </div>
             {events.length === 0 ? (
@@ -160,7 +160,7 @@ export default function TimelineModal({ piece, onClose }) {
                     <span className="absolute -left-[17px] top-1 w-2 h-2 rounded-full bg-[#22D3EE]"></span>
                     <div className="flex flex-wrap justify-between gap-1">
                       <span className="font-semibold text-white">{ev.title}</span>
-                      <span className="font-mono-num text-[10px] text-slate-500">{ev.createdAt}</span>
+                      <span className="font-mono-num text-[11px] text-slate-500">{ev.createdAt}</span>
                     </div>
                     <div className="text-[11px] text-slate-400">
                       <span className="text-[#22D3EE]">{ev.userNom}</span> ({ev.userRole}){ev.details ? ` — ${ev.details}` : ''}

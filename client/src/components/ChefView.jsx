@@ -286,7 +286,7 @@ export default function ChefView({ state, user, reload, search = '' }) {
       <div className="grid grid-cols-5 gap-1 bg-[#111821] border border-[#1E2A38] rounded-[6px] p-1 text-[11px] font-medium">
         {[
           ['dashboard', 'Aujourd’hui'],
-          ['planning', 'Planning & IA'],
+          ['planning', 'Planning atelier'],
           ['ordres', `Ordres & Gammes (${sortedPieces.length})`],
           ['machines', `Machines${openPannes.length ? ` (${openPannes.length}!)` : ''}`],
           ['matiere', 'Matière']

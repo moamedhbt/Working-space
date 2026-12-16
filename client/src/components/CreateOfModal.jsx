@@ -174,7 +174,7 @@ export default function CreateOfModal({ open, onClose, state, user, onCreated })
           <div>
             <h3 className="text-sm font-semibold text-white">Créer un Ordre de Fabrication (OF)</h3>
             {needsValidation && (
-              <p className="text-[10px] text-amber-300 mt-0.5">Sera envoyé au Directeur pour validation avant lancement</p>
+              <p className="text-[11px] text-amber-300 mt-0.5">Sera envoyé au Directeur pour validation avant lancement</p>
             )}
           </div>
           <button type="button" onClick={onClose} className="p-1.5 rounded-md text-slate-400 hover:text-white cursor-pointer">
@@ -217,7 +217,7 @@ export default function CreateOfModal({ open, onClose, state, user, onCreated })
               </div>
               <div className="grid grid-cols-3 gap-2">
                 <div>
-                  <label className="block text-[10px] text-slate-300 mb-1">Statut actuel</label>
+                  <label className="block text-[11px] text-slate-300 mb-1">Statut actuel</label>
                   <select value={form.statutInitial} onChange={e => setForm({ ...form, statutInitial: e.target.value })} className="w-full px-2 py-1.5 rounded bg-[#0B0F14] border border-[#1E2A38] text-sm sm:text-xs text-white">
                     <option value="En cours">En cours</option>
                     <option value="Prêt atelier">Prêt atelier</option>
@@ -226,11 +226,11 @@ export default function CreateOfModal({ open, onClose, state, user, onCreated })
                   </select>
                 </div>
                 <div>
-                  <label className="block text-[10px] text-slate-300 mb-1">Déjà faites</label>
+                  <label className="block text-[11px] text-slate-300 mb-1">Déjà faites</label>
                   <input type="number" inputMode="numeric" min="0" value={form.quantiteDejaRealisee} onChange={e => setForm({ ...form, quantiteDejaRealisee: e.target.value })} className="w-full px-2 py-1.5 rounded bg-[#0B0F14] border border-[#1E2A38] font-mono-num text-sm sm:text-xs text-white" />
                 </div>
                 <div>
-                  <label className="block text-[10px] text-slate-300 mb-1">Temps passé (m)</label>
+                  <label className="block text-[11px] text-slate-300 mb-1">Temps passé (m)</label>
                   <input type="number" inputMode="numeric" min="0" value={form.tempsDejaPasseMin} onChange={e => setForm({ ...form, tempsDejaPasseMin: e.target.value })} className="w-full px-2 py-1.5 rounded bg-[#0B0F14] border border-[#1E2A38] font-mono-num text-sm sm:text-xs text-white" />
                 </div>
               </div>
@@ -306,7 +306,7 @@ export default function CreateOfModal({ open, onClose, state, user, onCreated })
           <div className="flex items-center justify-between gap-2 p-2.5 rounded-[6px] bg-[#0B0F14] border border-[#1E2A38]">
             <div className="min-w-0">
               <div className="text-[11px] font-medium text-slate-200">Plan client (PDF ou Photo)</div>
-              <div className="text-[10px] text-slate-400 truncate">
+              <div className="text-[11px] text-slate-400 truncate">
                 {clientFile ? `📎 ${clientFile.filename}` : 'Optionnel — transmis directement au BE'}
               </div>
             </div>
@@ -335,7 +335,7 @@ export default function CreateOfModal({ open, onClose, state, user, onCreated })
             {aiEst && (
               <div className="space-y-1.5 text-[11px] pt-1 border-t border-[#1E2A38]">
                 <div className="text-slate-200">{aiEst.message}</div>
-                <div className="flex flex-wrap items-center gap-2 text-[10px]">
+                <div className="flex flex-wrap items-center gap-2 text-[11px]">
                   <span className="px-1.5 py-0.5 rounded bg-[#0B0F14] border border-[#1E2A38] text-[#22D3EE] font-mono-num">
                     Confiance : {aiEst.confidence}
                   </span>
@@ -356,7 +356,7 @@ export default function CreateOfModal({ open, onClose, state, user, onCreated })
                   </button>
                 </div>
                 {aiEst.similarPieces?.length > 0 && (
-                  <div className="text-[10px] text-slate-400">
+                  <div className="text-[11px] text-slate-400">
                     Références : {aiEst.similarPieces.map(s => `${s.id} (${s.nom})`).join(', ')}
                   </div>
                 )}
@@ -425,28 +425,28 @@ export default function CreateOfModal({ open, onClose, state, user, onCreated })
               <div className="px-3 pb-3 pt-2 space-y-2.5 border-t border-[#1E2A38]">
                 <div className="grid grid-cols-2 gap-2">
                   <div>
-                    <label className="block text-[10px] text-slate-400 mb-1">{estReprise ? 'Machine réelle de la reprise' : 'Machine indicative (choix automatique au planning)'}</label>
+                    <label className="block text-[11px] text-slate-400 mb-1">{estReprise ? 'Machine réelle de la reprise' : 'Machine indicative (choix automatique au planning)'}</label>
                     <select value={form.machineId} onChange={e => setForm({ ...form, machineId: e.target.value })} className="w-full px-2 py-2 rounded bg-[#0B0F14] border border-[#1E2A38] text-base sm:text-xs text-white">
                       {activeMachines.filter(m=>!form.typeMachine||m.type===form.typeMachine).map(m => <option key={m.id} value={m.id}>{m.nom}</option>)}
                     </select>
                   </div>
                   <div>
-                    <label className="block text-[10px] text-slate-400 mb-1">Opérateur</label>
+                    <label className="block text-[11px] text-slate-400 mb-1">Opérateur</label>
                     <select value={form.operateurId} onChange={e => setForm({ ...form, operateurId: e.target.value })} className="w-full px-2 py-2 rounded bg-[#0B0F14] border border-[#1E2A38] text-base sm:text-xs text-white">
                       {operators.map(o => <option key={o.id} value={o.id}>{o.nom}</option>)}
                     </select>
                   </div>
                   <div>
-                    <label className="block text-[10px] text-slate-400 mb-1">Réglage (min)</label>
+                    <label className="block text-[11px] text-slate-400 mb-1">Réglage (min)</label>
                     <input type="number" inputMode="numeric" min="0" value={form.tempsReglageMin} onChange={e => setForm({ ...form, tempsReglageMin: e.target.value })} className="w-full px-2.5 py-2 rounded bg-[#0B0F14] border border-[#1E2A38] font-mono-num text-base sm:text-xs text-white" />
                   </div>
                   <div>
-                    <label className="block text-[10px] text-slate-400 mb-1">Par pièce (min)</label>
+                    <label className="block text-[11px] text-slate-400 mb-1">Par pièce (min)</label>
                     <input type="number" inputMode="decimal" min="0" step="0.5" value={form.tempsUnitaireMin} onChange={e => setForm({ ...form, tempsUnitaireMin: e.target.value })} className="w-full px-2.5 py-2 rounded bg-[#0B0F14] border border-[#1E2A38] font-mono-num text-base sm:text-xs text-white" />
                   </div>
                 </div>
                 <div>
-                  <label className="block text-[10px] text-slate-400 mb-1">Matière (ou laisser au Chef d'atelier)</label>
+                  <label className="block text-[11px] text-slate-400 mb-1">Matière (ou laisser au Chef d'atelier)</label>
                   <input value={form.matiere} onChange={e => setForm({ ...form, matiere: e.target.value })} placeholder="Ex: Acier 42CrMo4 Ø50" className="w-full px-2.5 py-2 rounded bg-[#0B0F14] border border-[#1E2A38] text-base sm:text-xs text-white" />
                 </div>
                 {!estReprise && (

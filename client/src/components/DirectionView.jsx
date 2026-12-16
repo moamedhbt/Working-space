@@ -1045,7 +1045,10 @@ export default function DirectionView({ state, user, reload, activePanel = 'over
           </div>
 
           <DirectionAssistant messages={directionMessages} setMessages={setDirectionMessages} chats={directionChats} chatId={directionChatId} chatsLoading={directionChatsLoading} chatsError={directionChatsError} onSelectChat={onSelectDirectionChat} onNewChat={onNewDirectionChat} reload={reload} state={state} onOpenPiece={setTimelinePiece} onOpenPlanning={onOpenPlanning} onShowProposal={onDirectionProposal} />
-          <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-100">Les totaux mélangent les données enregistrées sur toutes les périodes. La charge compare les opérations ouvertes à une capacité journalière ; ce n’est pas une charge du jour. Les écarts prévu/réel ne mesurent pas à eux seuls la performance d’une personne.</div>
+          <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-100">
+            <b>À savoir :</b> ces chiffres additionnent tout ce qui a été enregistré, toutes périodes confondues — ce n’est pas « aujourd’hui seulement ».
+            <details className="mt-1 text-[11px] text-amber-200/80"><summary className="cursor-pointer">Détail du calcul ▸</summary>La charge compare les opérations ouvertes à une capacité journalière ; ce n’est pas une charge du jour. Les écarts prévu/réel ne mesurent pas à eux seuls la performance d’une personne.</details>
+          </div>
           <TrsRecords machines={state.machines} />
           {/* 5 TRS & SETUP KPIS */}
           <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
@@ -1276,7 +1279,7 @@ export default function DirectionView({ state, user, reload, activePanel = 'over
 
                 <OfStepper piece={p} />
                 <div className="text-slate-400 flex flex-wrap gap-x-4 gap-y-1">
-                  <span>BE: {p.be.nomFichier || '—'} | Prog: {p.be.programme || '—'} | 3D: {p.be.dessin3d || '—'}</span>
+                  <span>Plan : {p.be.nomFichier || '—'} · Programme : {p.be.programme || '—'} · Dessin 3D : {p.be.dessin3d || '—'}</span>
                   <span className="font-mono-num text-slate-300">Qté: {p.quantiteRealisee}/{p.quantitePrevue}{p.quantiteRebut > 0 ? ` (${p.quantiteRebut} rebuts)` : ''}</span>
                   <span className="font-mono-num text-slate-300">Temps: {p.tempsReelMin}/{p.tempsPrevuMin}m (régl. {p.totalReglageMin || 0}m)</span>
                 </div>
@@ -1776,7 +1779,7 @@ export default function DirectionView({ state, user, reload, activePanel = 'over
                 <div className="font-semibold">Copie GitHub chiffrée : {!githubBackupStatus ? 'état indisponible' : !githubBackupStatus.enabled ? 'non activée' : githubBackupStatus.lastError ? 'échec — nouvelle tentative prévue' : githubBackupStatus.running ? 'en cours' : githubBackupStatus.pending ? 'en attente' : githubBackupStatus.lastSuccess ? 'dernier envoi réussi' : 'aucun envoi confirmé sur cette instance'}</div>
                 {githubBackupStatus?.lastSuccess && <div>Dernier envoi confirmé sur cette instance : {new Date(githubBackupStatus.lastSuccess).toLocaleString('fr-FR')}</div>}
                 {githubBackupStatus?.lastError && <div className="text-amber-300">{githubBackupStatus.lastError}</div>}
-                <div>Envoi asynchrone, capture non atomique : des changements récents peuvent être perdus. L’état redémarre avec le serveur. {githubBackupStatus?.restoreConfigured ? 'Récupération au démarrage configurée ; ne garantit pas les dernières actions.' : 'Récupération au démarrage non activée.'}</div>
+                <div>La copie part en arrière-plan : les toutes dernières modifications peuvent manquer, et l’état repart de zéro si le serveur redémarre. {githubBackupStatus?.restoreConfigured ? 'Récupération au démarrage configurée ; ne garantit pas les dernières actions.' : 'Récupération au démarrage non activée.'}</div>
                 {githubBackupStatus?.enabled && <button type="button" onClick={runGithubBackup} className="text-cyan-300 underline">Demander une copie maintenant</button>}
               </div>
               {backupNotice && <div role="status" className="rounded border border-amber-500/40 bg-amber-500/10 p-2 text-amber-200">{backupNotice}</div>}
@@ -1785,7 +1788,7 @@ export default function DirectionView({ state, user, reload, activePanel = 'over
                   <div className="font-semibold">Fichiers (photos, plans…) après déploiement : {!uploadsRestoreStatus.enabled ? 'sauvegarde GitHub non configurée' : uploadsRestoreStatus.auto ? 'restauration automatique activée' : 'restauration automatique non activée'}</div>
                   {uploadsRestoreStatus.lastSuccess && <div>Dernière restauration réussie : {new Date(uploadsRestoreStatus.lastSuccess).toLocaleString('fr-FR')}{uploadsRestoreStatus.lastResult ? ` — ${uploadsRestoreStatus.lastResult.added} fichier(s) ajouté(s)` : ''}</div>}
                   {uploadsRestoreStatus.lastError && <div className="text-amber-300">{uploadsRestoreStatus.lastError}</div>}
-                  <div className="text-[11px] text-slate-400">Sur un disque éphémère, les fichiers envoyés disparaissent à chaque déploiement. La récupération n’écrase aucun fichier existant et ne touche jamais à la base.</div>
+                  <div className="text-[11px] text-slate-400">À chaque mise à jour de l’application, les fichiers envoyés (photos, plans…) sont perdus. Cette récupération les remet sans écraser ceux déjà présents et sans toucher aux données.</div>
                   {uploadsRestoreStatus.enabled && <button type="button" disabled={uploadsRestoreBusy} onClick={runUploadsRestore} className="text-cyan-300 underline cursor-pointer disabled:opacity-60">{uploadsRestoreBusy ? 'Restauration…' : 'Restaurer les fichiers manquants depuis GitHub'}</button>}
                 </div>
               )}

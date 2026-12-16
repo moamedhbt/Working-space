@@ -220,7 +220,7 @@ export default function App() {
       items: [
         ['overview', "Vue d'ensemble", BarChart3],
         ['pilotage', 'Pilotage & TRS', Activity],
-        ['planning', 'Planning & Gantt', Calendar],
+        ['planning', 'Planning atelier', Calendar],
         ['simulator', 'Simulateur What-If', Sliders],
         ['dossiers', 'Dossiers & Clôture', FolderOpen]
       ]
@@ -272,7 +272,7 @@ export default function App() {
         <div className="flex-1 py-4 px-2.5 space-y-5 overflow-y-auto">
           {navGroups.map(g => (
             <div key={g.title}>
-              {!collapsed && <div className="px-2.5 mb-1.5 text-[10px] font-semibold tracking-widest text-slate-500">{g.title}</div>}
+              {!collapsed && <div className="px-2.5 mb-1.5 text-[11px] font-semibold tracking-widest text-slate-500">{g.title}</div>}
               <div className="space-y-0.5">
                 {g.items.map(([id, label, Icon]) => {
                   const active = tab === id;
@@ -289,7 +289,7 @@ export default function App() {
                       <Icon className="w-4 h-4 shrink-0" />
                       {!collapsed && <span className="truncate">{label}</span>}
                       {!collapsed && id === 'chef' && openPannesCount > 0 && (
-                        <span className="ml-auto px-1.5 py-0.5 rounded bg-red-500/20 text-red-400 text-[10px] font-mono-num">
+                        <span className="ml-auto px-1.5 py-0.5 rounded bg-red-500/20 text-red-400 text-[11px] font-mono-num">
                           {openPannesCount}
                         </span>
                       )}
@@ -321,7 +321,7 @@ export default function App() {
               {activeLabel}
             </div>
             {openPannesCount > 0 && (
-              <span className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded bg-red-500/15 border border-red-500/40 text-red-300 text-[10px] font-medium">
+              <span className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded bg-red-500/15 border border-red-500/40 text-red-300 text-[11px] font-medium">
                 <AlertTriangle className="w-3 h-3" /> {openPannesCount} panne(s)
               </span>
             )}
@@ -337,7 +337,7 @@ export default function App() {
                 placeholder="Rechercher un OF, une pièce..."
                 className="bg-transparent text-slate-200 placeholder-slate-500 focus:outline-none w-40"
               />
-              <kbd className="text-[10px] px-1 py-0.5 rounded bg-[#0B0F14] border border-[#1E2A38] font-mono-num">Ctrl K</kbd>
+              <kbd className="text-[11px] px-1 py-0.5 rounded bg-[#0B0F14] border border-[#1E2A38] font-mono-num">Ctrl K</kbd>
             </div>
             {user.role !== 'tv' && <PushControl user={user} />}
             <span className="px-2 py-0.5 rounded-[6px] bg-[#22D3EE]/10 border border-[#22D3EE]/30 text-[#22D3EE] text-xs font-medium">
@@ -414,7 +414,7 @@ export default function App() {
             <button
               key={id}
               onClick={() => goTab(id)}
-              className={`flex flex-col items-center shrink-0 gap-0.5 px-2.5 py-1 text-[10px] ${tab === id ? 'text-[#22D3EE]' : 'text-slate-400'}`}
+              className={`flex flex-col items-center shrink-0 gap-0.5 px-2.5 py-1 text-[11px] ${tab === id ? 'text-[#22D3EE]' : 'text-slate-400'}`}
             >
               <Icon className="w-4 h-4" />
               <span className="whitespace-nowrap">{short}</span>

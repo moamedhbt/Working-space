@@ -36,7 +36,7 @@ export default function ChefToday({state,onPlanning,onOrder,onNew,onResolveStop,
       <div className="grid sm:grid-cols-3 gap-2 text-slate-200">
         <div className="rounded-lg bg-[#0B151E] border border-slate-700 p-3"><b className="text-cyan-300">1.</b> Cliquez sur <b>« Nouvel OF »</b> en haut à droite pour créer un ordre de fabrication.</div>
         <div className="rounded-lg bg-[#0B151E] border border-slate-700 p-3"><b className="text-cyan-300">2.</b> Le Bureau d’études fait le dessin 3D et valide le dossier.</div>
-        <div className="rounded-lg bg-[#0B151E] border border-slate-700 p-3"><b className="text-cyan-300">3.</b> Onglet <b>« Planning &amp; IA »</b> : calculez un brouillon puis publiez pour les opérateurs.</div>
+        <div className="rounded-lg bg-[#0B151E] border border-slate-700 p-3"><b className="text-cyan-300">3.</b> Onglet <b>« Planning atelier »</b> : calculez un brouillon puis publiez pour les opérateurs.</div>
       </div>
     </section>}
     <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-lg font-semibold text-white">Aujourd’hui dans l’atelier</h2><p className="text-xs text-slate-400 mt-1">Travaux, blocages et priorités à suivre.</p></div><div className="flex gap-2"><button onClick={onNew} className="px-3 py-2 rounded bg-emerald-600 text-white text-xs font-semibold">Nouvel OF</button><button onClick={onPlanning} className="px-3 py-2 rounded bg-cyan-400 text-slate-950 text-xs font-semibold">Planning & copilote</button></div></div>
