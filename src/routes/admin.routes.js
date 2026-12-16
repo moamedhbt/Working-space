@@ -3,6 +3,7 @@ const path = require('path');
 const express = require('express');
 const {
   BACKUP_DIR,
+  UPLOADS_DIR,
   queryOne,
   queryAll,
   runSql,
@@ -34,6 +35,13 @@ const {createFullBackup}=require('../services/fullBackup');
 const {manager:githubBackup}=require('../services/githubAutoBackup');
 
 const router = express.Router();
+const uploadsRestore=require('../services/uploadsRestore');
+router.get('/admin/uploads-restore/status',auth,requireRole('directeur'),(req,res)=>res.json(uploadsRestore.getState()));
+router.post('/admin/uploads-restore/run',auth,requireRole('directeur'),async(req,res)=>{
+  const result=await uploadsRestore.runRestore(req.user,{uploadsDir:UPLOADS_DIR,logAudit});
+  if(!result.ok)return res.status(400).json({error:result.error});
+  res.json(result);
+});
 router.get('/admin/github-backup/status',auth,requireRole('directeur'),(req,res)=>res.json(githubBackup.state()));
 router.post('/admin/github-backup/run',auth,requireRole('directeur'),(req,res)=>{if(!githubBackup.state().enabled)return res.status(409).json({error:'Sauvegarde GitHub non activée sur le serveur.'});githubBackup.changed();res.status(202).json(githubBackup.state())});
 

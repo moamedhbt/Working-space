@@ -125,9 +125,31 @@ async function initializeSafely(){
   await initDB();
   console.log('Démarrage Atelier : base PostgreSQL initialisée, ouverture du port.');
 }
+// Fichiers envoyés (photos, plans…) : sur un disque éphémère ils disparaissent à chaque déploiement.
+// Si BACKUP_GITHUB_RESTORE_FILES=1 et que des fichiers référencés manquent, on récupère en arrière-plan
+// (sans jamais toucher à la base) la dernière sauvegarde GitHub. Le site s'ouvre sans attendre.
+function maybeRestoreUploads(){
+  if(process.env.BACKUP_GITHUB_RESTORE_FILES!=='1')return;
+  const uploadsRestore=require('./services/uploadsRestore');
+  if(!uploadsRestore.configured())return;
+  const { queryAll }=require('./db/database');
+  setTimeout(async()=>{
+    try{
+      const refs=await queryAll("SELECT url FROM be_files WHERE url LIKE '/uploads/%' UNION SELECT photodebut FROM pieces WHERE photodebut LIKE '/uploads/%' UNION SELECT photofin FROM pieces WHERE photofin LIKE '/uploads/%' UNION SELECT photodebut FROM operations WHERE photodebut LIKE '/uploads/%' UNION SELECT photofin FROM operations WHERE photofin LIKE '/uploads/%'");
+      const missing=refs.map(r=>Object.values(r)[0]).filter(url=>typeof url==='string'&&url.startsWith('/uploads/')&&!fs.existsSync(path.join(UPLOADS_DIR,url.slice('/uploads/'.length))));
+      if(!missing.length){console.log('Fichiers : aucun fichier manquant, rien à restaurer.');return;}
+      console.log(`Fichiers : ${missing.length} fichier(s) manquant(s) après déploiement, restauration depuis la sauvegarde GitHub…`);
+      const result=await uploadsRestore.runRestore(null,{uploadsDir:UPLOADS_DIR});
+      if(result.ok)console.log(`Fichiers : ${result.added} fichier(s) restauré(s) (${result.skipped} déjà présents).`);
+      else console.warn('Fichiers : restauration impossible —',result.error);
+    }catch(e){console.warn('Fichiers : vérification impossible —',e.message)}
+  },4000).unref?.();
+}
+
 initializeSafely().then(() => {
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`Atelier Manager Pro (Express + PostgreSQL) running on http://0.0.0.0:${PORT}`);
+    maybeRestoreUploads();
   });
 }).catch(err => {
   console.error('Échec initialisation DB:', err);

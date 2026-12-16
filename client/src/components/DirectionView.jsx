@@ -97,6 +97,22 @@ export default function DirectionView({ state, user, reload, activePanel = 'over
     finally { setTvPairBusy(false); }
   }
 
+  // Restauration des fichiers (photos, plans…) depuis la dernière sauvegarde GitHub
+  const [uploadsRestoreStatus, setUploadsRestoreStatus] = useState(null);
+  const [uploadsRestoreBusy, setUploadsRestoreBusy] = useState(false);
+  async function loadUploadsRestore() {
+    try { setUploadsRestoreStatus(await api('/api/admin/uploads-restore/status')); } catch {}
+  }
+  async function runUploadsRestore() {
+    if (!window.confirm('Récupérer les fichiers manquants depuis la dernière sauvegarde GitHub ? Les fichiers déjà présents ne sont pas modifiés, et la base de données n’est pas touchée.')) return;
+    setUploadsRestoreBusy(true); setBackupNotice('');
+    try {
+      const r = await api('/api/admin/uploads-restore/run', 'POST');
+      setBackupNotice(`Fichiers restaurés : ${r.added} ajouté(s), ${r.skipped} déjà présent(s) (sauvegarde du ${new Date(r.snapshotCreatedAt).toLocaleString('fr-FR')}).`);
+    } catch (e) { setBackupNotice(e.message || 'Restauration des fichiers impossible.'); }
+    finally { setUploadsRestoreBusy(false); loadUploadsRestore(); }
+  }
+
   // Directeur Multi-Provider AI Vault Settings
   const [aiMeta, setAiMeta] = useState(null);
   const [editingProfileId, setEditingProfileId] = useState(null);
@@ -119,6 +135,7 @@ export default function DirectionView({ state, user, reload, activePanel = 'over
   useEffect(() => {
     if (activePanel === 'admin' && user?.role === 'directeur') {
       loadTvPairing();
+      loadUploadsRestore();
       loadAiSettings();
     }
   }, [activePanel, user?.role]);
@@ -1685,6 +1702,15 @@ export default function DirectionView({ state, user, reload, activePanel = 'over
                 {githubBackupStatus?.enabled && <button type="button" onClick={runGithubBackup} className="text-cyan-300 underline">Demander une copie maintenant</button>}
               </div>
               {backupNotice && <div role="status" className="rounded border border-amber-500/40 bg-amber-500/10 p-2 text-amber-200">{backupNotice}</div>}
+              {uploadsRestoreStatus && (
+                <div className="rounded border border-slate-600 bg-slate-900/50 p-2 text-slate-300 space-y-1" role="status">
+                  <div className="font-semibold">Fichiers (photos, plans…) après déploiement : {!uploadsRestoreStatus.enabled ? 'sauvegarde GitHub non configurée' : uploadsRestoreStatus.auto ? 'restauration automatique activée' : 'restauration automatique non activée'}</div>
+                  {uploadsRestoreStatus.lastSuccess && <div>Dernière restauration réussie : {new Date(uploadsRestoreStatus.lastSuccess).toLocaleString('fr-FR')}{uploadsRestoreStatus.lastResult ? ` — ${uploadsRestoreStatus.lastResult.added} fichier(s) ajouté(s)` : ''}</div>}
+                  {uploadsRestoreStatus.lastError && <div className="text-amber-300">{uploadsRestoreStatus.lastError}</div>}
+                  <div className="text-[11px] text-slate-400">Sur un disque éphémère, les fichiers envoyés disparaissent à chaque déploiement. La récupération n’écrase aucun fichier existant et ne touche jamais à la base.</div>
+                  {uploadsRestoreStatus.enabled && <button type="button" disabled={uploadsRestoreBusy} onClick={runUploadsRestore} className="text-cyan-300 underline cursor-pointer disabled:opacity-60">{uploadsRestoreBusy ? 'Restauration…' : 'Restaurer les fichiers manquants depuis GitHub'}</button>}
+                </div>
+              )}
               <div className="flex flex-wrap gap-2 pt-1">
                 <button
                   type="button"

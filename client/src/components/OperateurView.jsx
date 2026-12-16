@@ -4,6 +4,7 @@ import {
   FileText, Code2, Box, X, Save, Download, Clock
 } from 'lucide-react';
 import { api } from '../api';
+import { compressImageFile } from '../utils/compressImage';
 import ModelViewer3D from './ModelViewer3D';
 import TimelineModal from './TimelineModal';
 
@@ -85,8 +86,9 @@ export default function OperateurView({ state, user, reload }) {
     try {
       let photoUrl = '';
       if (file) {
-        const base64 = await fileToBase64(file);
-        const up = await api('/api/upload', 'POST', { pieceId, filename: `debut_${file.name}`, base64 });
+        const photo = await compressImageFile(file);
+        const base64 = await fileToBase64(photo);
+        const up = await api('/api/upload', 'POST', { pieceId, filename: `debut_${photo.name}`, base64 });
         photoUrl = up.url;
       }
       await api(`/api/operations/${opId}/start`, 'POST', { photoUrl });
@@ -160,8 +162,9 @@ export default function OperateurView({ state, user, reload }) {
       const file = f.photoFin?.files?.[0];
       let photoUrl = '';
       if (file) {
-        const base64 = await fileToBase64(file);
-        const up = await api('/api/upload', 'POST', { pieceId, filename: `fin_${file.name}`, base64 });
+        const photo = await compressImageFile(file);
+        const base64 = await fileToBase64(photo);
+        const up = await api('/api/upload', 'POST', { pieceId, filename: `fin_${photo.name}`, base64 });
         photoUrl = up.url;
       }
       const res = await api(`/api/operations/${opId}/finish`, 'POST', {
