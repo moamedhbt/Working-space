@@ -136,6 +136,10 @@ export default function DirectionView({ state, user, reload, activePanel = 'over
     if (activePanel === 'admin' && user?.role === 'directeur') {
       loadTvPairing();
       loadUploadsRestore();
+    }
+    // La carte « Fournisseurs IA » est affichée dans l'onglet Tokens IA ET dans Comptes & Audit :
+    // on recharge la liste des fournisseurs dans les deux cas (sinon « Aucun provider actif » à tort).
+    if ((activePanel === 'admin' || activePanel === 'tokens') && user?.role === 'directeur') {
       loadAiSettings();
     }
   }, [activePanel, user?.role]);
