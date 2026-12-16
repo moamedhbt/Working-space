@@ -427,6 +427,20 @@ router.get('/admin/export-history', auth, requireRole('directeur'), async (req, 
   res.json(payload);
 });
 
+// Restauration complète depuis l'archive ZIP « Base + fichiers (.ZIP) » (corps binaire, limite 80 Mo).
+const fullRestore=require('../services/fullRestore');
+router.post('/admin/restore-full', auth, requireRole('directeur'), express.raw({ type: ['application/zip','application/octet-stream'], limit: '80mb' }), async (req, res) => {
+  try {
+    const buf = Buffer.isBuffer(req.body) ? req.body : null;
+    if (!buf || !buf.length) return res.status(400).json({ error: 'Archive ZIP manquante.' });
+    const result = await fullRestore.restoreFullBackup(buf, { uploadsDir: UPLOADS_DIR, backupDir: BACKUP_DIR, restoreDb: restoreDBFromBuffer });
+    await logAudit(req.user, 'RESTAURATION COMPLÈTE', `Base + ${result.files - 1} fichier(s) restaurés depuis l’archive du ${result.createdAt}.`);
+    res.json(result);
+  } catch (err) {
+    res.status(400).json({ error: err.message || 'Restauration complète impossible.' });
+  }
+});
+
 router.post('/admin/restore-db', auth, requireRole('directeur'), async (req, res) => {
   const { base64 } = req.body || {};
   if (!base64) return res.status(400).json({ error: 'Fichier de sauvegarde JSON manquant' });

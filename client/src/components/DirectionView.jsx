@@ -608,7 +608,30 @@ export default function DirectionView({ state, user, reload, activePanel = 'over
   async function handleRestoreDb(e) {
     const file = e.target.files?.[0];
     if (!file) return;
-    if (!window.confirm(`Restaurer la base de données depuis "${file.name}" ? (La base actuelle sera remplacée ; la copie de sécurité créée sur ce serveur peut disparaître. Les fichiers ne seront pas restaurés.)`)) {
+    const isZip = /\.zip$/i.test(file.name) || file.type === 'application/zip' || file.type === 'application/x-zip-compressed';
+    if (isZip) {
+      if (!window.confirm(`Restaurer TOUT depuis l'archive "${file.name}" ?\n\n• La base sera remplacée par celle de l'archive.\n• Les fichiers (photos, plans…) actuels seront remplacés par ceux de l'archive (une copie de l'ancien dossier est conservée sur le serveur).\n• Une copie de sécurité de la base est créée avant.`)) {
+        e.target.value = '';
+        return;
+      }
+      try {
+        setBackupNotice('Restauration complète en cours…');
+        const buf = await file.arrayBuffer();
+        const res = await fetch('/api/admin/restore-full', { method: 'POST', headers: { Authorization: `Bearer ${getAuthToken()}`, 'Content-Type': 'application/zip' }, body: buf });
+        let data = {}; try { data = await res.json(); } catch {}
+        if (!res.ok) throw new Error(data.error || 'Restauration complète impossible.');
+        setBackupNotice(`Restauration complète réussie : base + ${Math.max(0, (data.files || 1) - 1)} fichier(s) (archive du ${new Date(data.createdAt).toLocaleString('fr-FR')}).` + (data.missingReferencedUploads?.length ? ` Attention : ${data.missingReferencedUploads.length} fichier(s) référencé(s) manquaient déjà dans l'archive.` : ''));
+        showToast('Base et fichiers restaurés avec succès !');
+        reload();
+      } catch (err) {
+        setBackupNotice('');
+        showToast(err.message, 'err');
+      } finally {
+        e.target.value = '';
+      }
+      return;
+    }
+    if (!window.confirm(`Restaurer la base de données depuis "${file.name}" ? (La base actuelle sera remplacée ; la copie de sécurité créée sur ce serveur peut disparaître. Les fichiers ne seront pas restaurés : pour les fichiers, utilisez l'archive ZIP.)`)) {
       e.target.value = '';
       return;
     }
@@ -1692,7 +1715,7 @@ export default function DirectionView({ state, user, reload, activePanel = 'over
             <div className="p-3 rounded-[6px] bg-[#0B0F14] border border-[#22D3EE]/30 space-y-2 text-xs">
               <div className="font-semibold text-[#22D3EE]">Sauvegarde et restauration</div>
               <p className="text-[11px] text-slate-400">
-                Téléchargez la base et les fichiers présents. Certains fichiers déjà manquants peuvent être signalés dans le manifeste ; la capture n’est pas atomique. Archive non chiffrée : conservez-la dans un endroit sûr. La restauration intégrée accepte actuellement uniquement la base .db ; les fichiers ne sont pas restaurés automatiquement.
+                Téléchargez la base et les fichiers présents. Certains fichiers déjà manquants peuvent être signalés dans le manifeste ; la capture n’est pas atomique. Archive non chiffrée : conservez-la dans un endroit sûr. La restauration accepte désormais l’archive complète .ZIP (base + fichiers) ou un fichier .json (base seule) ; les fichiers ne sont remis qu’avec l’archive .ZIP.
               </p>
               <div className="rounded border border-slate-600 bg-slate-900/50 p-2 text-slate-300 space-y-1" role="status">
                 <div className="font-semibold">Copie GitHub chiffrée : {!githubBackupStatus ? 'état indisponible' : !githubBackupStatus.enabled ? 'non activée' : githubBackupStatus.lastError ? 'échec — nouvelle tentative prévue' : githubBackupStatus.running ? 'en cours' : githubBackupStatus.pending ? 'en attente' : githubBackupStatus.lastSuccess ? 'dernier envoi réussi' : 'aucun envoi confirmé sur cette instance'}</div>
@@ -1735,8 +1758,8 @@ export default function DirectionView({ state, user, reload, activePanel = 'over
                   <FileSpreadsheet className="w-3.5 h-3.5" /> Excel / CSV
                 </button>
                 <label className="px-3 py-1.5 rounded-[6px] bg-amber-500/15 border border-amber-500/40 text-amber-300 font-semibold flex items-center gap-1.5 cursor-pointer">
-                  <Upload className="w-3.5 h-3.5" /> Restaurer (.json)
-                  <input type="file" accept=".json" onChange={handleRestoreDb} className="hidden" />
+                  <Upload className="w-3.5 h-3.5" /> Restaurer (.zip ou .json)
+                  <input type="file" accept=".json,.zip,application/zip" onChange={handleRestoreDb} className="hidden" />
                 </label>
               </div>
             </div>
