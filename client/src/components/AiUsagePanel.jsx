@@ -35,7 +35,7 @@ function ProviderUsage(){
  const list=[...byProvider.values()].sort((a,b)=>b.totalTokens-a.totalTokens);
  const fmt=n=>(Number(n)||0).toLocaleString('fr-FR');
  return <div className="rounded-lg border border-purple-500/30 bg-[#0B0F14] p-3 space-y-2">
-   <div className="flex flex-wrap justify-between items-center gap-2"><h4 className="text-sm font-semibold text-white">Tokens par fournisseur IA</h4><button type="button" onClick={load} className="text-xs text-cyan-300 underline">Actualiser</button></div>
+   <div className="flex flex-wrap justify-between items-center gap-2"><h4 className="text-sm font-semibold text-white">Tokens par fournisseur IA</h4><span className="text-[10px] text-slate-500">mis à jour avec la page</span></div>
    <p className="text-xs text-slate-400">Chaque fournisseur enregistré (activé ou désactivé) a son propre compteur : ainsi tu vois combien a consommé chaque IA. Aujourd’hui = {today||'…'} (heure d’Alger) · cumul sur 30 jours.</p>
    {error&&<p role="alert" className="text-red-300 text-xs">{error}</p>}
    {!data?<p className="text-xs text-slate-500">Chargement…</p>:list.length===0?<p className="text-xs text-slate-500">Aucun fournisseur enregistré. Ajoute-en un ci-dessous, puis fais un essai.</p>:<div className="overflow-x-auto"><table className="w-full text-xs"><thead><tr className="text-slate-400 text-left"><th className="py-1 pr-3">Fournisseur</th><th className="py-1 pr-3">Type</th><th className="py-1 pr-3 text-right">Aujourd’hui (tokens)</th><th className="py-1 pr-3 text-right">Appels du jour</th><th className="py-1 pr-3 text-right">30 jours (tokens)</th><th className="py-1 text-right">Appels 30 j</th></tr></thead>

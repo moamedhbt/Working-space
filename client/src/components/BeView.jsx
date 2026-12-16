@@ -242,7 +242,7 @@ export default function BeView({ state, user, reload }) {
               {activePieces.map(p => <option key={p.id} value={p.id}>{p.id} — {p.nom}</option>)}
               <option value={NO_OF}>— Aucun OF (brouillon libre) —</option>
             </select>
-            <span className="text-[11px] text-slate-500">Le travail reste sur l'écran ; il n'est enregistré dans l'OF que quand vous cliquez sur « Enregistrer ».</span>
+            <span className="text-[11px] text-slate-400">Le travail reste sur l'écran ; il n'est enregistré dans l'OF que quand vous cliquez sur « Enregistrer ».</span>
           </div>
         ) : (
           <div className="text-[11px] text-slate-400">Aucun OF pour l'instant : le modeleur 3D est en brouillon libre (rien n'est perdu, vous pourrez l'enregistrer dans un OF plus tard).</div>
@@ -331,7 +331,7 @@ export default function BeView({ state, user, reload }) {
                       <button
                         type="button"
                         onClick={() => validateBe(p.id, true)}
-                        className="px-2 py-1 rounded bg-[#111821] border border-[#1E2A38] text-slate-300 text-[10px] cursor-pointer"
+                        className="px-2 py-1 rounded bg-[#111821] border border-[#1E2A38] text-slate-300 text-[11px] cursor-pointer"
                       >
                         Sans BE
                       </button>
@@ -374,7 +374,7 @@ export default function BeView({ state, user, reload }) {
                           <Icon className="w-3.5 h-3.5 text-[#22D3EE]" /> {label}
                         </span>
                         {activeFile && (
-                          <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 font-mono-num text-[10px]">
+                          <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 font-mono-num text-[11px]">
                             {activeFile.revision}
                           </span>
                         )}
@@ -383,16 +383,16 @@ export default function BeView({ state, user, reload }) {
                       {activeFile ? (
                         <div className="bg-[#0B0F14] border border-[#1E2A38] rounded p-2 space-y-1.5">
                           <div className="font-mono-num text-[11px] text-white truncate" title={activeFile.filename}>{activeFile.filename}</div>
-                          {activeFile.notes && <div className="text-[10px] text-amber-300">{activeFile.notes}</div>}
-                          <div className="text-[10px] text-slate-500">{activeFile.uploadedBy} · {activeFile.createdAt}</div>
+                          {activeFile.notes && <div className="text-[11px] text-amber-300">{activeFile.notes}</div>}
+                          <div className="text-[11px] text-slate-400">{activeFile.uploadedBy} · {activeFile.createdAt}</div>
                           <div className="flex flex-wrap gap-1.5 pt-0.5">
                             {key === 'plan' && (
-                              <a href={activeFile.url} target="_blank" rel="noreferrer" className="px-2 py-0.5 rounded bg-[#22D3EE]/15 text-[#22D3EE] text-[10px] flex items-center gap-1">
+                              <a href={activeFile.url} target="_blank" rel="noreferrer" className="px-2 py-0.5 rounded bg-[#22D3EE]/15 text-[#22D3EE] text-[11px] flex items-center gap-1">
                                 <Eye className="w-3 h-3" /> Ouvrir
                               </a>
                             )}
                             {key === 'cnc' && (
-                              <button type="button" onClick={() => openCncPreview(activeFile)} className="px-2 py-0.5 rounded bg-[#22D3EE]/15 text-[#22D3EE] text-[10px] flex items-center gap-1 cursor-pointer">
+                              <button type="button" onClick={() => openCncPreview(activeFile)} className="px-2 py-0.5 rounded bg-[#22D3EE]/15 text-[#22D3EE] text-[11px] flex items-center gap-1 cursor-pointer">
                                 <Eye className="w-3 h-3" /> Lire CNC
                               </button>
                             )}
@@ -400,18 +400,18 @@ export default function BeView({ state, user, reload }) {
                               <button
                                 type="button"
                                 onClick={() => setViewerFile({ url: activeFile.url, name: `${p.id} · ${activeFile.filename} (${activeFile.revision})` })}
-                                className="px-2 py-0.5 rounded bg-[#22D3EE]/15 text-[#22D3EE] text-[10px] flex items-center gap-1 cursor-pointer"
+                                className="px-2 py-0.5 rounded bg-[#22D3EE]/15 text-[#22D3EE] text-[11px] flex items-center gap-1 cursor-pointer"
                               >
                                 <Box className="w-3 h-3" /> Voir en 3D
                               </button>
                             )}
-                            <a href={activeFile.url} download={activeFile.filename} className="px-2 py-0.5 rounded bg-[#111821] border border-[#1E2A38] text-slate-300 text-[10px]">
+                            <a href={activeFile.url} download={activeFile.filename} className="px-2 py-0.5 rounded bg-[#111821] border border-[#1E2A38] text-slate-300 text-[11px]">
                               Télécharger
                             </a>
                           </div>
                         </div>
                       ) : (
-                        <div className="text-[11px] text-slate-500 italic">Aucun fichier publié</div>
+                        <div className="text-[11px] text-slate-400 italic">Aucun fichier publié</div>
                       )}
 
                       <div className="space-y-1.5 pt-1">
@@ -434,16 +434,16 @@ export default function BeView({ state, user, reload }) {
 
               {showHist && files.length > 0 && (
                 <div className="bg-[#111821] border border-[#1E2A38] rounded p-2.5 space-y-1.5">
-                  <div className="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">Historique des révisions</div>
+                  <div className="text-[11px] uppercase tracking-wider text-slate-400 font-semibold">Historique des révisions</div>
                   {files.map(f => (
                     <div key={f.id} className="flex flex-wrap items-center justify-between gap-2 py-1 border-b border-[#1E2A38]/60 last:border-0 text-[11px]">
                       <div className="flex items-center gap-2 min-w-0">
-                        <span className={`px-1.5 py-0.5 rounded font-mono-num text-[10px] ${f.isActive ? 'bg-emerald-500/15 text-emerald-300' : 'bg-slate-800 text-slate-400'}`}>
+                        <span className={`px-1.5 py-0.5 rounded font-mono-num text-[11px] ${f.isActive ? 'bg-emerald-500/15 text-emerald-300' : 'bg-slate-800 text-slate-400'}`}>
                           {f.categorie.toUpperCase()} · {f.revision}{f.isActive ? ' (ACTIVE)' : ''}
                         </span>
                         <a href={f.url} target="_blank" rel="noreferrer" className="text-slate-200 hover:text-[#22D3EE] truncate font-mono-num">{f.filename}</a>
                       </div>
-                      <div className="flex items-center gap-2 shrink-0 text-[10px] text-slate-500">
+                      <div className="flex items-center gap-2 shrink-0 text-[11px] text-slate-400">
                         <span>{f.uploadedBy} · {f.createdAt}</span>
                         <button type="button" onClick={() => deleteRevision(f.id)} className="text-red-400 hover:text-red-300 cursor-pointer">
                           <Trash2 className="w-3.5 h-3.5" />

@@ -343,7 +343,7 @@ export default function ChefView({ state, user, reload, search = '' }) {
                   </div>
                   <div className="text-[11px] text-slate-400 mt-0.5 flex flex-wrap items-center gap-2">
                     <span>{p.machine} · {p.operateur}</span>
-                    <span className="px-1.5 py-0.5 rounded bg-[#0B0F14] border border-[#1E2A38] text-[#22D3EE] font-mono-num text-[10px]">
+                    <span className="px-1.5 py-0.5 rounded bg-[#0B0F14] border border-[#1E2A38] text-[#22D3EE] font-mono-num text-[11px]">
                       {p.opsTerminees}/{p.opsTotal} op.
                     </span>
                     <span className="font-mono-num">Régl. {p.totalReglageMin || 0}m · Total {p.tempsReelMin}/{p.tempsPrevuMin}m</span>
@@ -351,7 +351,7 @@ export default function ChefView({ state, user, reload, search = '' }) {
                   </div>
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
-                  <span className={`px-2 py-0.5 rounded-[4px] border text-[10px] whitespace-nowrap ${
+                  <span className={`px-2 py-0.5 rounded-[4px] border text-[11px] whitespace-nowrap ${
                     p.urgence === 'Critique' ? 'bg-red-500/10 text-red-400 border-red-500/30' :
                     p.urgence === 'Urgent' ? 'bg-amber-500/10 text-amber-400 border-amber-500/30' :
                     'bg-emerald-500/10 text-emerald-400 border-emerald-500/30'
@@ -365,19 +365,19 @@ export default function ChefView({ state, user, reload, search = '' }) {
                   <form key={`${p.id}-${p.machineId}-${p.operateurId}-${p.quantitePrevue}`} onSubmit={e => savePiece(p.id, e)} className="space-y-3">
                     <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-2">
                       <div>
-                        <label className="text-[10px] text-slate-500">Quantité prévue (recalcule la gamme)</label>
+                        <label className="text-[11px] text-slate-400">Quantité prévue (recalcule la gamme)</label>
                         <input name="quantitePrevue" type="number" min="1" defaultValue={p.quantitePrevue} className="w-full mt-1 p-2 rounded-[6px] bg-[#0B0F14] border border-[#1E2A38] font-mono-num" />
                       </div>
                       <div>
-                        <label className="text-[10px] text-slate-500">Fournisseur matière</label>
+                        <label className="text-[11px] text-slate-400">Fournisseur matière</label>
                         <input name="fournisseur" defaultValue={p.fournisseur} className="w-full mt-1 p-2 rounded-[6px] bg-[#0B0F14] border border-[#1E2A38]" />
                       </div>
                       <div className="sm:col-span-2">
-                        <label className="text-[10px] text-slate-500">Matière</label>
+                        <label className="text-[11px] text-slate-400">Matière</label>
                         <input name="matiere" defaultValue={p.matiere} className="w-full mt-1 p-2 rounded-[6px] bg-[#0B0F14] border border-[#1E2A38]" />
                       </div>
                       <div className="sm:col-span-2">
-                        <label className="text-[10px] text-slate-500">Outillage</label>
+                        <label className="text-[11px] text-slate-400">Outillage</label>
                         <input name="outils" defaultValue={p.outils} className="w-full mt-1 p-2 rounded-[6px] bg-[#0B0F14] border border-[#1E2A38]" />
                       </div>
                     </div>
@@ -417,7 +417,7 @@ export default function ChefView({ state, user, reload, search = '' }) {
                       <span className="font-semibold text-white flex items-center gap-1.5">
                         <Layers className="w-3.5 h-3.5 text-[#22D3EE]" /> Gamme de fabrication ({(p.operations || []).length} opération(s))
                       </span>
-                      <span className="text-[10px] text-slate-400">Temps = Réglage (setup) + Quantité × Temps unitaire</span>
+                      <span className="text-[11px] text-slate-400">Temps = Réglage (setup) + Quantité × Temps unitaire</span>
                     </div>
 
                     <div className="space-y-1.5">
@@ -429,19 +429,19 @@ export default function ChefView({ state, user, reload, search = '' }) {
                               {op.estSousTraitance && <Truck className="w-3.5 h-3.5 text-purple-400" title="Sous-traitance" />}
                               <span className="font-medium text-white truncate">{op.libelle}</span>
                             </div>
-                            <div className="text-[10px] text-slate-400 font-mono-num mt-0.5">
+                            <div className="text-[11px] text-slate-400 font-mono-num mt-0.5">
                               {op.estSousTraitance
                                 ? `Sous-traitant : ${op.sousTraitant || 'Externe'} (${op.dateEnvoi || '—'} → ${op.dateRetourPrevue || '—'})${Number(op.coutSousTraitance||0)>0?` · coût ${Number(op.coutSousTraitance).toLocaleString('fr-FR')} DZD`:''}`
                                 : `Régl. ${op.tempsReglageMin || 0}m + ${op.tempsUnitaireMin > 0 ? `${(op.quantiteAttendue>0?op.quantiteAttendue:p.quantitePrevue)}×${op.tempsUnitaireMin}m` : 'fixe'} = ${op.tempsPrevuMin}m`}
                             </div>
-                            {op.sousTraitanceEnRetard && op.statut !== 'Terminée' && <div className="text-[10px] text-amber-300 font-semibold mt-0.5">⏰ Retard de sous-traitance : {op.sousTraitanceRetardJours} jour(s) (retour prévu {op.dateRetourPrevue})</div>}
-                            {!op.estSousTraitance && op.quantiteAttendue > 0 && op.quantiteAttendue < p.quantitePrevue && <div className="text-[10px] text-amber-300 mt-0.5">Rebut à l’étape précédente : cette étape attend {op.quantiteAttendue} pièce(s) bonne(s) au lieu de {p.quantitePrevue}</div>}
+                            {op.sousTraitanceEnRetard && op.statut !== 'Terminée' && <div className="text-[11px] text-amber-300 font-semibold mt-0.5">⏰ Retard de sous-traitance : {op.sousTraitanceRetardJours} jour(s) (retour prévu {op.dateRetourPrevue})</div>}
+                            {!op.estSousTraitance && op.quantiteAttendue > 0 && op.quantiteAttendue < p.quantitePrevue && <div className="text-[11px] text-amber-300 mt-0.5">Rebut à l’étape précédente : cette étape attend {op.quantiteAttendue} pièce(s) bonne(s) au lieu de {p.quantitePrevue}</div>}
                           </div>
 
                           {!op.estSousTraitance ? (
                             <>
                               <div className="md:col-span-2">
-                                <label className="block text-[10px] text-slate-400 mb-1">Choix de la machine</label>
+                                <label className="block text-[11px] text-slate-400 mb-1">Choix de la machine</label>
                                 <select aria-label={`Choix machine pour ${op.libelle}`} value={op.machineTypeRequis || ''}
                                   onChange={e => updateOperationField(op.id, {machineTypeRequis:e.target.value})}
                                   disabled={p.statut === 'Clôturé' || ['Terminée', 'En cours', 'Panne machine'].includes(op.statut)}
@@ -449,15 +449,15 @@ export default function ChefView({ state, user, reload, search = '' }) {
                                   <option value="">Machine imposée</option>
                                   {[...new Set(activeMachines.map(m=>m.type).filter(Boolean))].sort().map(t=><option key={t} value={t}>Automatique · {t}</option>)}
                                 </select>
-                                {op.machineTypeRequis ? <p className="mt-1 text-[10px] text-cyan-200">Automatique : le moteur choisit une machine {op.machineTypeRequis}. Affectation actuelle : {state.machines.find(m=>m.id===op.machineId)?.nom || 'à calculer'}.</p> : <label className="block mt-2 text-[10px] text-slate-400">Machine imposée
+                                {op.machineTypeRequis ? <p className="mt-1 text-[11px] text-cyan-200">Automatique : le moteur choisit une machine {op.machineTypeRequis}. Affectation actuelle : {state.machines.find(m=>m.id===op.machineId)?.nom || 'à calculer'}.</p> : <label className="block mt-2 text-[11px] text-slate-400">Machine imposée
                                   <select aria-label={`Machine actuelle pour ${op.libelle}`} value={op.machineId || ''} onChange={e => updateOperationField(op.id, { machineId:e.target.value })} disabled={p.statut === 'Clôturé' || ['Terminée','En cours','Panne machine'].includes(op.statut)} className="w-full mt-1 p-2 rounded bg-[#0B0F14] border border-[#1E2A38] text-[11px]">
                                     {!activeMachines.some(m=>m.id===op.machineId)&&<option value={op.machineId || ''}>{op.machine || 'Machine indisponible'}</option>}
                                     {activeMachines.map(m=><option key={m.id} value={m.id}>{m.nom}</option>)}
                                   </select></label>}
-                                {op.machineTypeRequis && <p className="text-[10px] text-amber-300">Vérifiez capacités et outillage avant publication.</p>}
+                                {op.machineTypeRequis && <p className="text-[11px] text-amber-300">Vérifiez capacités et outillage avant publication.</p>}
                               </div>
                               <div className="md:col-span-2">
-                                <label className="block text-[10px] text-slate-400 mb-1">Opérateur</label>
+                                <label className="block text-[11px] text-slate-400 mb-1">Opérateur</label>
                                 <select aria-label={`Opérateur pour ${op.libelle}`}
                                   value={op.operateurId || ''}
                                   onChange={e => updateOperationField(op.id, { operateurId: e.target.value })}
@@ -467,7 +467,7 @@ export default function ChefView({ state, user, reload, search = '' }) {
                                   {operators.map(o => <option key={o.id} value={o.id}>{o.nom}</option>)}
                                 </select>
                               </div>
-                              <div className="md:col-span-3 flex flex-wrap items-center gap-1 text-[10px]"><span className="w-full text-slate-400">Réglage + temps par pièce · réel/prévu</span>
+                              <div className="md:col-span-3 flex flex-wrap items-center gap-1 text-[11px]"><span className="w-full text-slate-400">Réglage + temps par pièce · réel/prévu</span>
                                 <input
                                   type="number"
                                   min="0"
@@ -477,7 +477,7 @@ export default function ChefView({ state, user, reload, search = '' }) {
                                   className="w-12 p-1 rounded bg-[#0B0F14] border border-[#1E2A38] font-mono-num text-center"
                                   title="Temps réglage (min)"
                                 />
-                                <span className="text-slate-500">m +</span>
+                                <span className="text-slate-400">m +</span>
                                 <input
                                   type="number"
                                   min="0"
@@ -488,7 +488,7 @@ export default function ChefView({ state, user, reload, search = '' }) {
                                   className="w-12 p-1 rounded bg-[#0B0F14] border border-[#1E2A38] font-mono-num text-center"
                                   title="Temps unitaire (min/pièce)"
                                 />
-                                <span className="text-slate-500">m/pc</span>
+                                <span className="text-slate-400">m/pc</span>
                                 <span className="font-mono-num text-slate-300 ml-1">({op.tempsReelMin}/{op.tempsPrevuMin}m)</span>
                               </div>
                             </>
@@ -499,13 +499,13 @@ export default function ChefView({ state, user, reload, search = '' }) {
                           )}
 
                           <div className="md:col-span-2 flex items-center justify-end gap-1.5">
-                            <span className={`px-1.5 py-0.5 rounded border text-[10px] ${
+                            <span className={`px-1.5 py-0.5 rounded border text-[11px] ${
                               op.statut === 'Terminée' ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30' :
                               op.statut === 'En cours' ? 'bg-[#22D3EE]/10 text-[#22D3EE] border-[#22D3EE]/30' :
                               op.statut === 'Panne machine' ? 'bg-red-500/15 text-red-400 border-red-500/40' :
                               'bg-slate-800 text-slate-300 border-slate-700'
                             }`}>{op.statut}</span>
-                            {op.estSousTraitance && op.statut !== 'Terminée' && p.statut !== 'Clôturé' && <button type="button" onClick={() => completeSubcontract(op,p)} className="px-2 py-1 rounded border border-emerald-600 text-emerald-300 text-[10px]">Retour reçu</button>}
+                            {op.estSousTraitance && op.statut !== 'Terminée' && p.statut !== 'Clôturé' && <button type="button" onClick={() => completeSubcontract(op,p)} className="px-2 py-1 rounded border border-emerald-600 text-emerald-300 text-[11px]">Retour reçu</button>}
                             {p.statut !== 'Clôturé' && !['En cours', 'Panne machine', 'Terminée'].includes(op.statut) && (p.operations || []).length > 1 && (
                               <button type="button" onClick={() => deleteOperation(op.id)} className="p-1 rounded border border-red-500/30 text-red-400 hover:bg-red-500/10 cursor-pointer" title="Supprimer">
                                 <Trash2 className="w-3 h-3" />
@@ -543,7 +543,7 @@ export default function ChefView({ state, user, reload, search = '' }) {
 
                           {!newOp.estSousTraitance ? (
                             <>
-                              <label className="sm:col-span-2 text-[10px] text-slate-400">Machine : mode
+                              <label className="sm:col-span-2 text-[11px] text-slate-400">Machine : mode
                                 <select aria-label="Mode machine nouvelle étape" value={newOp.machineTypeRequis || ''} onChange={e=>setNewOpByPiece(prev=>({...prev,[p.id]:{...newOp,machineTypeRequis:e.target.value}}))} className="w-full mt-1 p-1.5 rounded bg-[#111821] border border-[#1E2A38] text-slate-200">
                                   <option value="">Machine imposée</option>{[...new Set(activeMachines.map(m=>m.type).filter(Boolean))].sort().map(t=><option value={t} key={t}>Automatique · {t}</option>)}
                                 </select>
@@ -643,11 +643,23 @@ export default function ChefView({ state, user, reload, search = '' }) {
           <div className="flex items-center gap-2 text-sm font-semibold text-white">
             <Cpu className="w-4 h-4 text-[#22D3EE]" /> Ajouter une machine
           </div>
-          <div className="grid sm:grid-cols-5 gap-2 text-xs">
-            <input placeholder="Nom machine (ex: Tour CNC 3)" value={mNom} onChange={e => setMNom(e.target.value)} className="p-2 rounded-[6px] bg-[#0B0F14] border border-[#1E2A38]" />
-            <input placeholder="Type (ex: Tournage CNC)" value={mType} onChange={e => setMType(e.target.value)} className="p-2 rounded-[6px] bg-[#0B0F14] border border-[#1E2A38]" />
-            <input type="number" placeholder="Taux (DZD/h)" value={mTaux} onChange={e => setMTaux(e.target.value)} className="p-2 rounded-[6px] bg-[#0B0F14] border border-[#1E2A38] font-mono-num" />
-            <input type="number" placeholder="Entretien (toutes les X h)" value={mInter} onChange={e => setMInter(e.target.value)} className="p-2 rounded-[6px] bg-[#0B0F14] border border-[#1E2A38] font-mono-num" />
+          <div className="grid sm:grid-cols-5 gap-2 text-xs items-end">
+            <label className="block">
+              <span className="block text-[11px] text-slate-400 mb-1">Nom de la machine</span>
+              <input placeholder="ex : Tour CNC 3" value={mNom} onChange={e => setMNom(e.target.value)} className="w-full p-2 rounded-[6px] bg-[#0B0F14] border border-[#1E2A38]" />
+            </label>
+            <label className="block">
+              <span className="block text-[11px] text-slate-400 mb-1">Type</span>
+              <input placeholder="ex : Tournage CNC" value={mType} onChange={e => setMType(e.target.value)} className="w-full p-2 rounded-[6px] bg-[#0B0F14] border border-[#1E2A38]" />
+            </label>
+            <label className="block">
+              <span className="block text-[11px] text-slate-400 mb-1">Coût horaire (DZD/h)</span>
+              <input type="number" placeholder="ex : 2500" value={mTaux} onChange={e => setMTaux(e.target.value)} className="w-full p-2 rounded-[6px] bg-[#0B0F14] border border-[#1E2A38] font-mono-num" />
+            </label>
+            <label className="block">
+              <span className="block text-[11px] text-slate-400 mb-1">Entretien toutes les (heures)</span>
+              <input type="number" placeholder="ex : 200" value={mInter} onChange={e => setMInter(e.target.value)} className="w-full p-2 rounded-[6px] bg-[#0B0F14] border border-[#1E2A38] font-mono-num" />
+            </label>
             <button onClick={addMachine} className="py-2 rounded-[6px] bg-[#22D3EE] text-[#0B0F14] font-semibold flex items-center justify-center gap-1.5 cursor-pointer">
               <Plus className="w-3.5 h-3.5" /> Ajouter
             </button>
@@ -682,8 +694,8 @@ export default function ChefView({ state, user, reload, search = '' }) {
                       <div>
                         <span className="font-semibold text-white">{m.nom}</span>
                         <span className="text-slate-400 ml-2">({m.type})</span>
-                        <span className="text-slate-500 ml-2 font-mono-num">· {m.tauxHoraire || 2500} DZD/h · {((m.capaciteJourMin || 480) / 60).toFixed(0)}h/j</span>
-                        {m.enPanne ? <span className="ml-2 px-1.5 py-0.5 rounded bg-red-500/20 text-red-400 text-[10px]">EN PANNE</span> : null}
+                        <span className="text-slate-400 ml-2 font-mono-num">· {m.tauxHoraire || 2500} DZD/h · {((m.capaciteJourMin || 480) / 60).toFixed(0)}h/j</span>
+                        {m.enPanne ? <span className="ml-2 px-1.5 py-0.5 rounded bg-red-500/20 text-red-400 text-[11px]">EN PANNE</span> : null}
                       </div>
                       <div className="flex flex-wrap items-center gap-2">
                         <button onClick={() => validateMaintenance(m)} className="px-2.5 py-1 rounded border border-amber-500/40 text-amber-300 hover:bg-amber-500/15 flex items-center gap-1 cursor-pointer">

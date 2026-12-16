@@ -70,7 +70,7 @@
 .tv-machine-icon svg{width:54%;height:54%}
 .tv-machine-names{min-width:0}
 .tv-machine-type{font-size:calc(var(--tv-u)*0.68);letter-spacing:.12em;color:#87a5b3;text-transform:uppercase;font-weight:750;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.tv-machine h3{font-size:calc(var(--tv-u)*1.45);font-weight:750;letter-spacing:-.02em;line-height:1.12;color:#f5fbfd;margin:calc(var(--tv-u)*0.18) 0 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tv-machine h3{font-size:calc(var(--tv-u)*1.35);font-weight:750;letter-spacing:-.02em;line-height:1.08;color:#f5fbfd;margin:calc(var(--tv-u)*0.18) 0 0;white-space:normal;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow-wrap:anywhere;word-break:break-word}
 .tv-state{display:flex;align-items:center;gap:calc(var(--tv-u)*0.4);padding:calc(var(--tv-u)*0.36) calc(var(--tv-u)*0.58);border-radius:calc(var(--tv-u)*0.4);text-transform:uppercase;font-size:calc(var(--tv-u)*0.72);font-weight:800;letter-spacing:.05em;white-space:nowrap;flex-shrink:0}
 .tv-state--active{color:#83e4b2;background:#113e33;border:1px solid #245f4c}
 .tv-state--danger{color:#ff9aa4;background:#47232b;border:1px solid #79343e}

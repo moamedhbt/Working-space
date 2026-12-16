@@ -23,7 +23,8 @@ function statusBadge(statut, urgence) {
   if (statut === 'Panne machine') return 'bg-red-500/15 text-red-300 border-red-500/40';
   if (statut === 'Clôturé') return 'bg-slate-700/40 text-slate-300 border-slate-600/50';
   if (urgence === 'Critique') return 'bg-red-500/10 text-red-400 border-red-500/30';
-  if (statut === 'À acheter' || urgence === 'Urgent' || statut === 'En pause') return 'bg-amber-500/10 text-amber-400 border-amber-500/30';
+  // « À planifier » et « À acheter » = pas encore prêt → orange (le vert veut dire « prêt/terminé »).
+  if (statut === 'À planifier' || statut === 'À acheter' || urgence === 'Urgent' || statut === 'En pause') return 'bg-amber-500/10 text-amber-400 border-amber-500/30';
   return 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30';
 }
 
@@ -901,9 +902,8 @@ export default function DirectionView({ state, user, reload, activePanel = 'over
             </div>
           </div>
 
-          <section className="grid grid-cols-1 sm:grid-cols-2 gap-2" aria-label="Accès rapides Direction">
+          <section className="grid grid-cols-1 gap-2" aria-label="Accès rapides Direction">
             <button type="button" onClick={onOpenChef} className="text-left rounded-xl border border-cyan-500/30 bg-[#10242e] px-4 py-3 hover:border-cyan-400"><strong className="block text-sm text-white">Outils du chef d’atelier →</strong><span className="block text-xs text-slate-400 mt-1">Alertes, imprévus, matières et bilan du jour</span></button>
-            <button type="button" onClick={onOpenTokens} className="text-left rounded-xl border border-purple-500/30 bg-[#1c192c] px-4 py-3 hover:border-purple-400"><strong className="block text-sm text-white">Consommation & limites IA →</strong><span className="block text-xs text-slate-400 mt-1">Tokens et limite quotidienne par utilisateur</span></button>
           </section>
 
           <DirectionDailySummary state={state} onOpenPiece={setTimelinePiece} onOpenChef={onOpenChef} />
@@ -943,13 +943,13 @@ export default function DirectionView({ state, user, reload, activePanel = 'over
             {[
               ['TRS', '—', '#94a3b8', 'Non disponible · calcul à fiabiliser'],
               ['EN FABRICATION', enCours, '#22D3EE', `${openPannes.length} panne(s) active(s)`],
-              ['ACHATS EN ATTENTE', aAcheter, '#F59E0B', `${(state.conflicts || []).length} conflit(s) planning`],
+              ['CONFLITS PLANNING', (state.conflicts || []).length, '#F59E0B', 'conflits détectés'],
               ['CLÔTURÉS', clotures, '#10B981', `Rebuts enregistrés : ${analytics.totalRebuts} pièces`]
             ].map(([lbl, val, col, sub]) => (
               <div key={lbl} className="cyber-card cyber-corners p-4 flex flex-col justify-between">
-                <div className="text-[10px] font-semibold tracking-wider text-slate-400">{lbl}</div>
+                <div className="text-[11px] font-semibold tracking-wider text-slate-400">{lbl}</div>
                 <div className="text-2xl font-bold font-mono-num mt-1" style={{ color: col }}>{val}</div>
-                <div className="text-[11px] text-slate-500 mt-1">{sub}</div>
+                <div className="text-[11px] text-slate-400 mt-1">{sub}</div>
               </div>
             ))}
           </div>
@@ -967,7 +967,7 @@ export default function DirectionView({ state, user, reload, activePanel = 'over
             <h2 className="text-sm font-semibold text-white mb-3">Ordres de fabrication ({filteredPieces.length})</h2>
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs min-w-[760px]">
-                <thead className="text-[10px] text-slate-500 uppercase border-b border-[#1E2A38]">
+                <thead className="text-[11px] text-slate-400 uppercase border-b border-[#1E2A38]">
                   <tr>
                     <th className="py-2 pr-3">OF</th>
                     <th className="py-2 pr-3">Pièce / Client</th>
@@ -984,15 +984,15 @@ export default function DirectionView({ state, user, reload, activePanel = 'over
                         <button type="button" onClick={() => setTimelinePiece(p)} className="text-[#22D3EE] hover:underline font-semibold cursor-pointer" title="Voir tout l'historique & dossier">
                           {p.id}
                         </button>
-                        {p.archived && <span className="ml-1 text-[9px] text-slate-500">(arch.)</span>}
+                        {p.archived && <span className="ml-1 text-[9px] text-slate-400">(arch.)</span>}
                       </td>
                       <td className="py-2.5 pr-3">
                         <div className="text-slate-200">{p.nom}</div>
-                        <div className="text-[10px] text-slate-500">{p.client}</div>
+                        <div className="text-[11px] text-slate-400">{p.client}</div>
                       </td>
                       <td className="py-2.5 pr-3 text-slate-400">
                         <div>{p.machine}</div>
-                        <div className="text-[10px] text-slate-500">{p.operateur}</div>
+                        <div className="text-[11px] text-slate-400">{p.operateur}</div>
                       </td>
                       <td className="py-2.5 pr-3">
                         <div className="flex items-center gap-2">
@@ -1000,8 +1000,8 @@ export default function DirectionView({ state, user, reload, activePanel = 'over
                             <div className="h-full bg-[#22D3EE]" style={{ width: `${p.progressPct ?? 0}%` }}></div>
                           </div>
                           <span className="font-mono-num text-[11px] text-slate-300">{p.quantiteRealisee}/{p.quantitePrevue}</span>
-                          <span className="text-[10px] font-mono-num text-[#22D3EE]">({p.opsTerminees}/{p.opsTotal} op.)</span>
-                          {p.quantiteRebut > 0 && <span className="text-[10px] font-mono-num text-red-400">{p.quantiteRebut} NC</span>}
+                          <span className="text-[11px] font-mono-num text-[#22D3EE]">({p.opsTerminees}/{p.opsTotal} op.)</span>
+                          {p.quantiteRebut > 0 && <span className="text-[11px] font-mono-num text-red-400">{p.quantiteRebut} NC</span>}
                         </div>
                       </td>
                       <td className="py-2.5 pr-3 font-mono-num text-slate-400">
@@ -1046,9 +1046,9 @@ export default function DirectionView({ state, user, reload, activePanel = 'over
               ['RÉGLAGE PRÉVU', analytics.totalPrevuMin>0 ? `${analytics.setupRatioPct}%` : '—', '#A78BFA', `${analytics.totalReglageMin} min sur ${analytics.totalPrevuMin} min prévues`]
             ].map(([lbl, val, col, sub]) => (
               <div key={lbl} className="cyber-card cyber-corners p-4">
-                <div className="text-[10px] font-semibold tracking-wider text-slate-400">{lbl}</div>
+                <div className="text-[11px] font-semibold tracking-wider text-slate-400">{lbl}</div>
                 <div className="text-2xl font-bold font-mono-num mt-1" style={{ color: col }}>{val}</div>
-                <div className="text-[10px] text-slate-500 mt-1">{sub}</div>
+                <div className="text-[11px] text-slate-400 mt-1">{sub}</div>
               </div>
             ))}
           </div>
@@ -1060,7 +1060,7 @@ export default function DirectionView({ state, user, reload, activePanel = 'over
             </h2>
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs min-w-[860px]">
-                <thead className="text-[10px] text-slate-500 uppercase border-b border-[#1E2A38]">
+                <thead className="text-[11px] text-slate-400 uppercase border-b border-[#1E2A38]">
                   <tr>
                     <th className="py-2 pr-2">Machine</th>
                     <th className="py-2 pr-2">Charge / Cap.</th>
@@ -1079,7 +1079,7 @@ export default function DirectionView({ state, user, reload, activePanel = 'over
                           {ms.nom}
                           {ms.enPanne && <span className="px-1.5 py-0.5 rounded bg-red-500/20 text-red-400 text-[9px]">PANNE</span>}
                         </div>
-                        <div className="text-[10px] text-slate-500">{ms.type}</div>
+                        <div className="text-[11px] text-slate-400">{ms.type}</div>
                       </td>
                       <td className="py-2.5 pr-2 font-mono-num">
                         <div className="flex items-center gap-2">
@@ -1100,7 +1100,7 @@ export default function DirectionView({ state, user, reload, activePanel = 'over
                       </td>
                       <td className="py-2.5 pr-2 font-mono-num">
                         <span className={ms.tauxRebutPct > 3 ? 'text-red-400' : 'text-emerald-400'}>{ms.tauxRebutPct}%</span>
-                        <span className="text-slate-500 ml-1">({ms.rebuts} NC)</span>
+                        <span className="text-slate-400 ml-1">({ms.rebuts} NC)</span>
                       </td>
                       <td className="py-2.5 pr-2 font-mono-num">
                         <div className="flex items-center gap-1.5">
@@ -1109,7 +1109,7 @@ export default function DirectionView({ state, user, reload, activePanel = 'over
                             {ms.heuresDepuisEntretien}h / {ms.intervalleEntretienH}h
                           </span>
                         </div>
-                        <div className="text-[10px] text-slate-500">Dernier : {ms.dernierEntretienDate}</div>
+                        <div className="text-[11px] text-slate-400">Dernier : {ms.dernierEntretienDate}</div>
                       </td>
                       <td className="py-2.5">
                         <button
@@ -1132,7 +1132,7 @@ export default function DirectionView({ state, user, reload, activePanel = 'over
             <div className="cyber-card p-4 space-y-3">
               <h3 className="text-sm font-semibold text-white">Déclarations & temps par opérateur</h3>
               <table className="w-full text-left text-xs">
-                <thead className="text-[10px] text-slate-500 uppercase border-b border-[#1E2A38]">
+                <thead className="text-[11px] text-slate-400 uppercase border-b border-[#1E2A38]">
                   <tr>
                     <th className="py-1.5">Opérateur</th>
                     <th className="py-1.5">Ops actives</th>
@@ -1158,7 +1158,7 @@ export default function DirectionView({ state, user, reload, activePanel = 'over
             <div className="cyber-card p-4 space-y-3">
               <h3 className="text-sm font-semibold text-white">Historique Maintenance Préventive</h3>
               {(state.maintenanceLogs || []).length === 0 ? (
-                <div className="text-xs text-slate-500">Aucun entretien préventif enregistré pour l'instant.</div>
+                <div className="text-xs text-slate-400">Aucun entretien préventif enregistré pour l'instant.</div>
               ) : (
                 <div className="space-y-1.5 text-xs max-h-56 overflow-y-auto">
                   {(state.maintenanceLogs || []).map(ml => (
@@ -1166,9 +1166,9 @@ export default function DirectionView({ state, user, reload, activePanel = 'over
                       <div>
                         <span className="font-semibold text-[#22D3EE]">{ml.machineNom}</span>
                         <span className="text-slate-300 ml-1.5">— {ml.description}</span>
-                        <div className="text-[10px] text-slate-500">Par {ml.effectuePar} à {Math.round(ml.heuresAuCompteur || 0)}h</div>
+                        <div className="text-[11px] text-slate-400">Par {ml.effectuePar} à {Math.round(ml.heuresAuCompteur || 0)}h</div>
                       </div>
-                      <span className="font-mono-num text-[10px] text-slate-500 shrink-0">{ml.createdAt}</span>
+                      <span className="font-mono-num text-[11px] text-slate-400 shrink-0">{ml.createdAt}</span>
                     </div>
                   ))}
                 </div>
@@ -1187,35 +1187,35 @@ export default function DirectionView({ state, user, reload, activePanel = 'over
           <h2 className="text-sm font-semibold text-white">Simulateur de Décision (What-If)</h2>
           <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3 text-xs">
             <div>
-              <label className="text-[10px] text-slate-400">Nom de la pièce</label>
+              <label className="text-[11px] text-slate-400">Nom de la pièce</label>
               <input placeholder="Ex: Bride DN80" value={sim.nom} onChange={e => setSim({ ...sim, nom: e.target.value })} className="w-full mt-1 p-2 rounded-[6px] bg-[#0B0F14] border border-[#1E2A38] text-white" />
             </div>
             <div>
-              <label className="text-[10px] text-slate-400">Quantité</label>
+              <label className="text-[11px] text-slate-400">Quantité</label>
               <input type="number" min="1" placeholder="20" value={sim.quantite} onChange={e => setSim({ ...sim, quantite: e.target.value })} className="w-full mt-1 p-2 rounded-[6px] bg-[#0B0F14] border border-[#1E2A38] font-mono-num text-white" />
             </div>
             <div>
-              <label className="text-[10px] text-slate-400">Machine</label>
+              <label className="text-[11px] text-slate-400">Machine</label>
               <select value={sim.machineId} onChange={e => setSim({ ...sim, machineId: e.target.value })} className="w-full mt-1 p-2 rounded-[6px] bg-[#0B0F14] border border-[#1E2A38] text-white">
                 {activeMachines.map(m => <option key={m.id} value={m.id}>{m.nom}{m.enPanne ? ' (PANNE)' : ''}</option>)}
               </select>
             </div>
             <div>
-              <label className="text-[10px] text-slate-400">Temps réglage (min)</label>
+              <label className="text-[11px] text-slate-400">Temps réglage (min)</label>
               <input type="number" min="0" placeholder="20" value={sim.tempsReglageMin} onChange={e => setSim({ ...sim, tempsReglageMin: e.target.value })} className="w-full mt-1 p-2 rounded-[6px] bg-[#0B0F14] border border-[#1E2A38] font-mono-num text-white" />
             </div>
             <div>
-              <label className="text-[10px] text-slate-400">Minutes / pièce</label>
+              <label className="text-[11px] text-slate-400">Minutes / pièce</label>
               <input type="number" min="0" step="0.5" placeholder="10" value={sim.tempsParPieceMin} onChange={e => setSim({ ...sim, tempsParPieceMin: e.target.value })} className="w-full mt-1 p-2 rounded-[6px] bg-[#0B0F14] border border-[#1E2A38] font-mono-num text-white" />
             </div>
             <div>
-              <label className="text-[10px] text-slate-400">Délai souhaité</label>
+              <label className="text-[11px] text-slate-400">Délai souhaité</label>
               <input type="date" value={sim.delai} onChange={e => setSim({ ...sim, delai: e.target.value })} className="w-full mt-1 p-2 rounded-[6px] bg-[#0B0F14] border border-[#1E2A38] font-mono-num text-white" />
             </div>
             <label className="flex items-center gap-2 px-1 pt-2 cursor-pointer text-slate-300"><input type="checkbox" checked={sim.matiereDispo} onChange={e => setSim({ ...sim, matiereDispo: e.target.checked })} className="accent-[#22D3EE]" /> Matière dispo DZ</label>
             {!sim.matiereDispo && (
               <div>
-                <label className="text-[10px] text-slate-400">Délai fournisseur (jours)</label>
+                <label className="text-[11px] text-slate-400">Délai fournisseur (jours)</label>
                 <input type="number" min="0" placeholder="Ex: 3" value={sim.delaiFournisseurJours} onChange={e => setSim({ ...sim, delaiFournisseurJours: e.target.value })} className="w-full mt-1 p-2 rounded-[6px] bg-[#0B0F14] border border-[#1E2A38] font-mono-num text-white" />
               </div>
             )}
@@ -1272,7 +1272,7 @@ export default function DirectionView({ state, user, reload, activePanel = 'over
                 {activeBeFiles.length > 0 && (
                   <div className="flex flex-wrap gap-2">
                     {activeBeFiles.map(f => (
-                      <a key={f.id} href={f.url} target="_blank" rel="noreferrer" className="px-2 py-0.5 rounded bg-[#22D3EE]/10 border border-[#22D3EE]/30 text-[#22D3EE] text-[10px] font-mono-num">
+                      <a key={f.id} href={f.url} target="_blank" rel="noreferrer" className="px-2 py-0.5 rounded bg-[#22D3EE]/10 border border-[#22D3EE]/30 text-[#22D3EE] text-[11px] font-mono-num">
                         {f.categorie.toUpperCase()} {f.revision} · {f.filename}
                       </a>
                     ))}
@@ -1282,7 +1282,7 @@ export default function DirectionView({ state, user, reload, activePanel = 'over
                 {(p.operations || []).length > 0 && (
                   <div className="flex flex-wrap gap-1.5">
                     {p.operations.map((o, idx) => (
-                      <span key={o.id} className="px-2 py-0.5 rounded bg-[#0B0F14] border border-[#1E2A38] text-[10px] text-slate-300 flex items-center gap-1">
+                      <span key={o.id} className="px-2 py-0.5 rounded bg-[#0B0F14] border border-[#1E2A38] text-[11px] text-slate-300 flex items-center gap-1">
                         <Layers className="w-3 h-3 text-[#22D3EE]" />
                         Op {(idx + 1) * 10}: {o.libelle} ({o.machine} · {o.operateur}) — <strong className="text-[#22D3EE]">{o.statut}</strong>
                       </span>
@@ -1317,7 +1317,7 @@ export default function DirectionView({ state, user, reload, activePanel = 'over
                   {p.statut === 'À clôturer' && (
                     <div className="flex flex-wrap gap-2 items-center">
                       <button onClick={() => proposePriceAI(p)} className="px-3 py-1.5 rounded-[6px] bg-[#0B0F14] border border-[#1E2A38] hover:border-[#22D3EE] cursor-pointer">Calcul indicatif (sans IA)</button>
-                      <span className="text-amber-300 text-[10px]">Montants par défaut approximatifs · vérifier avant clôture.</span>
+                      <span className="text-amber-300 text-[11px]">Montants par défaut approximatifs · vérifier avant clôture.</span>
                       <input type="number" placeholder="Prix final (DZD)" value={prices[p.id] ?? ''} onChange={e => setPrices(prev => ({ ...prev, [p.id]: e.target.value }))} className="w-36 p-1.5 rounded-[6px] bg-[#0B0F14] border border-[#1E2A38] font-mono-num" />
                       <button onClick={() => closePiece(p)} className="px-3 py-1.5 rounded-[6px] bg-emerald-600 hover:bg-emerald-500 text-white flex items-center gap-1.5 cursor-pointer"><FolderCheck className="w-3.5 h-3.5" /> Clôturer</button>
                     </div>
@@ -1466,7 +1466,7 @@ export default function DirectionView({ state, user, reload, activePanel = 'over
 
               <div className="grid md:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
                 <div>
-                  <label className="text-[11px] text-slate-400 block mb-1">Nom du profil <span className="text-slate-500">(ex: Qwen Pro)</span></label>
+                  <label className="text-[11px] text-slate-400 block mb-1">Nom du profil <span className="text-slate-400">(ex: Qwen Pro)</span></label>
                   <input
                     value={aiForm.label}
                     onChange={e => setAiForm({ ...aiForm, label: e.target.value })}
@@ -1509,7 +1509,7 @@ export default function DirectionView({ state, user, reload, activePanel = 'over
                   </select>
                   {(() => {
                     const sel = (aiMeta?.availableProviders || []).find(p => p.id === aiForm.provider);
-                    return sel?.note ? <div className="text-[10px] text-slate-400 mt-1">{sel.note}</div> : null;
+                    return sel?.note ? <div className="text-[11px] text-slate-400 mt-1">{sel.note}</div> : null;
                   })()}
                 </div>
 
@@ -1520,7 +1520,7 @@ export default function DirectionView({ state, user, reload, activePanel = 'over
                       type="button"
                       disabled={loadingAiModels}
                       onClick={fetchLiveAiModels}
-                      className="text-[10px] text-purple-300 hover:text-purple-200 underline cursor-pointer"
+                      className="text-[11px] text-purple-300 hover:text-purple-200 underline cursor-pointer"
                     >
                       {loadingAiModels ? 'Chargement...' : 'Lister mes modèles'}
                     </button>
@@ -1606,7 +1606,7 @@ export default function DirectionView({ state, user, reload, activePanel = 'over
                     <RefreshCw className={`w-3.5 h-3.5 ${testingAi ? 'animate-spin' : ''}`} /> {testingAi ? 'Test en cours...' : 'Tester cette clé'}
                   </button>
                 </div>
-                <div className="text-[10px] text-slate-500">
+                <div className="text-[11px] text-slate-400">
                   Toutes les clés sont stockées uniquement côté serveur (PostgreSQL) et masquées pour les autres rôles.
                 </div>
               </div>
@@ -1640,12 +1640,24 @@ export default function DirectionView({ state, user, reload, activePanel = 'over
           <div className="cyber-card p-4">
             <h3 className="font-semibold text-sm mb-3 flex items-center gap-2"><UserPlus className="w-4 h-4 text-[#22D3EE]" /> Comptes Utilisateurs</h3>
             <div className="grid grid-cols-2 gap-2 text-xs">
-              <input placeholder="Nom complet" value={newUser.nom} onChange={e => setNewUser({ ...newUser, nom: e.target.value })} className="p-2 rounded-[6px] bg-[#0B0F14] border border-[#1E2A38]" />
-              <input placeholder="Identifiant" value={newUser.username} onChange={e => setNewUser({ ...newUser, username: e.target.value })} className="p-2 rounded-[6px] bg-[#0B0F14] border border-[#1E2A38]" />
-              <input type="password" placeholder="Mot de passe" value={newUser.password} onChange={e => setNewUser({ ...newUser, password: e.target.value })} className="p-2 rounded-[6px] bg-[#0B0F14] border border-[#1E2A38]" />
-              <select value={newUser.role} onChange={e => setNewUser({ ...newUser, role: e.target.value })} className="p-2 rounded-[6px] bg-[#0B0F14] border border-[#1E2A38]">
+              <label className="block">
+                <span className="block text-[11px] text-slate-400 mb-1">Nom complet</span>
+                <input placeholder="ex : Karim Benali" value={newUser.nom} onChange={e => setNewUser({ ...newUser, nom: e.target.value })} className="w-full p-2 rounded-[6px] bg-[#0B0F14] border border-[#1E2A38]" />
+              </label>
+              <label className="block">
+                <span className="block text-[11px] text-slate-400 mb-1">Identifiant de connexion</span>
+                <input placeholder="ex : karim" value={newUser.username} onChange={e => setNewUser({ ...newUser, username: e.target.value })} className="w-full p-2 rounded-[6px] bg-[#0B0F14] border border-[#1E2A38]" />
+              </label>
+              <label className="block">
+                <span className="block text-[11px] text-slate-400 mb-1">Mot de passe</span>
+                <input type="password" placeholder="Mot de passe" value={newUser.password} onChange={e => setNewUser({ ...newUser, password: e.target.value })} className="w-full p-2 rounded-[6px] bg-[#0B0F14] border border-[#1E2A38]" />
+              </label>
+              <label className="block">
+                <span className="block text-[11px] text-slate-400 mb-1">Rôle (ce que la personne peut faire)</span>
+                <select value={newUser.role} onChange={e => setNewUser({ ...newUser, role: e.target.value })} className="w-full p-2 rounded-[6px] bg-[#0B0F14] border border-[#1E2A38]">
                 <option value="operateur">Opérateur</option><option value="chef">Chef d'Atelier</option><option value="be">Bureau d'Études</option><option value="directeur">Directeur</option><option value="tv">Écran TV</option>
               </select>
+              </label>
             </div>
             <button onClick={createUser} className="mt-2 px-3 py-2 rounded-[6px] bg-[#22D3EE] text-[#0B0F14] text-xs font-semibold cursor-pointer">Créer le compte</button>
 
@@ -1675,13 +1687,13 @@ export default function DirectionView({ state, user, reload, activePanel = 'over
                   ) : (
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div>
-                        <strong className={u.actif === 0 ? 'line-through text-slate-500' : 'text-white'}>{u.nom}</strong>
+                        <strong className={u.actif === 0 ? 'line-through text-slate-400' : 'text-white'}>{u.nom}</strong>
                         <span className="text-slate-400 ml-1.5">({u.username})</span>
                       </div>
                       <div className="flex items-center gap-2">
-                        <span className="text-[#22D3EE] uppercase text-[10px] font-semibold">{u.role}</span>
-                        {u.actif === 0 && <span className="text-[10px] text-red-400">Désactivé</span>}
-                        <button type="button" onClick={() => startEditUser(u)} className="px-2 py-1 rounded border border-[#1E2A38] text-slate-300 hover:border-[#22D3EE] text-[10px] flex items-center gap-1 cursor-pointer">
+                        <span className="text-[#22D3EE] uppercase text-[11px] font-semibold">{u.role}</span>
+                        {u.actif === 0 && <span className="text-[11px] text-red-400">Désactivé</span>}
+                        <button type="button" onClick={() => startEditUser(u)} className="px-2 py-1 rounded border border-[#1E2A38] text-slate-300 hover:border-[#22D3EE] text-[11px] flex items-center gap-1 cursor-pointer">
                           <Edit3 className="w-3 h-3" /> Modifier
                         </button>
                       </div>
@@ -1713,7 +1725,7 @@ export default function DirectionView({ state, user, reload, activePanel = 'over
             </div>
             {tvPair && (
               <div className="p-3 rounded-[6px] bg-[#0B0F14] border border-[#22D3EE]/40 text-center" role="status">
-                <div className="text-[10px] uppercase tracking-widest text-slate-400 mb-1">Code à taper sur la TV</div>
+                <div className="text-[11px] uppercase tracking-widest text-slate-400 mb-1">Code à taper sur la TV</div>
                 <div className="text-3xl font-bold tracking-[0.2em] text-[#22D3EE] font-mono-num">{tvPair.code}</div>
                 <div className="text-[11px] text-slate-400 mt-1">
                   Valable 10 minutes · à usage unique{tvPair.expiresAt ? ` · expire à ${new Date(tvPair.expiresAt).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}` : ''}
@@ -1724,7 +1736,7 @@ export default function DirectionView({ state, user, reload, activePanel = 'over
             {tvPairing?.tv ? (
               <div className="text-[11px] text-emerald-300">Un écran TV est déjà appairé (dernière connexion : {new Date(tvPairing.tv.lastLoginAt).toLocaleString('fr-FR')}).</div>
             ) : (
-              <div className="text-[11px] text-slate-500">Aucun écran TV appairé pour le moment.</div>
+              <div className="text-[11px] text-slate-400">Aucun écran TV appairé pour le moment.</div>
             )}
           </div>
 
@@ -1739,9 +1751,15 @@ export default function DirectionView({ state, user, reload, activePanel = 'over
             {/* FULL HISTORY DOWNLOAD & RESTORE PANEL */}
             <div className="p-3 rounded-[6px] bg-[#0B0F14] border border-[#22D3EE]/30 space-y-2 text-xs">
               <div className="font-semibold text-[#22D3EE]">Sauvegarde et restauration</div>
-              <p className="text-[11px] text-slate-400">
+              <p className="text-xs text-slate-300">
+                Téléchargez une copie de la base et des fichiers. Rangez-la dans un endroit sûr (elle n’est pas chiffrée). Pour remettre une sauvegarde, utilisez le fichier .ZIP complet.
+              </p>
+              <details className="text-[11px] text-slate-400">
+                <summary className="cursor-pointer text-slate-400 hover:text-slate-200">Détails techniques ▸</summary>
+                <p className="mt-1">
                 Téléchargez la base et les fichiers présents. Certains fichiers déjà manquants peuvent être signalés dans le manifeste ; la capture n’est pas atomique. Archive non chiffrée : conservez-la dans un endroit sûr. La restauration accepte désormais l’archive complète .ZIP (base + fichiers) ou un fichier .json (base seule) ; les fichiers ne sont remis qu’avec l’archive .ZIP.
               </p>
+              </details>
               <div className="rounded border border-slate-600 bg-slate-900/50 p-2 text-slate-300 space-y-1" role="status">
                 <div className="font-semibold">Copie GitHub chiffrée : {!githubBackupStatus ? 'état indisponible' : !githubBackupStatus.enabled ? 'non activée' : githubBackupStatus.lastError ? 'échec — nouvelle tentative prévue' : githubBackupStatus.running ? 'en cours' : githubBackupStatus.pending ? 'en attente' : githubBackupStatus.lastSuccess ? 'dernier envoi réussi' : 'aucun envoi confirmé sur cette instance'}</div>
                 {githubBackupStatus?.lastSuccess && <div>Dernier envoi confirmé sur cette instance : {new Date(githubBackupStatus.lastSuccess).toLocaleString('fr-FR')}</div>}
@@ -1793,7 +1811,7 @@ export default function DirectionView({ state, user, reload, activePanel = 'over
               {(state.auditLogs || []).map(l => (
                 <div key={l.id} className="flex justify-between gap-2 py-1.5 border-b border-[#1E2A38]">
                   <span><strong className="text-[#22D3EE]">{l.user}</strong> ({l.action}) — {l.details}</span>
-                  <span className="text-slate-500 font-mono-num shrink-0">{l.createdAt}</span>
+                  <span className="text-slate-400 font-mono-num shrink-0">{l.createdAt}</span>
                 </div>
               ))}
             </div>

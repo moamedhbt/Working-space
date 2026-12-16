@@ -211,7 +211,7 @@ export default function OperateurView({ state, user, reload }) {
                   }`}
                 >
                   <span className="text-xs font-semibold">{r.label}</span>
-                  <span className="text-[10px] opacity-80">{r.target}</span>
+                  <span className="text-[11px] opacity-80">{r.target}</span>
                 </button>
               ))}
             </div>
@@ -307,10 +307,10 @@ export default function OperateurView({ state, user, reload }) {
 
       <div className="flex items-center justify-between">
         <div>
-          <div className="text-[10px] uppercase tracking-wider text-slate-500">POSTE OPÉRATEUR</div>
+          <div className="text-[11px] uppercase tracking-wider text-slate-400">POSTE OPÉRATEUR</div>
           <div className="text-sm font-semibold text-white">{user.nom}</div>
         </div>
-        <span className="flex items-center gap-1.5 px-2.5 py-1 rounded-[6px] bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-[10px] font-mono-num">
+        <span className="flex items-center gap-1.5 px-2.5 py-1 rounded-[6px] bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-[11px] font-mono-num">
           <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span> LIVE · {myTasks.length} tâche(s)
         </span>
       </div>
@@ -326,8 +326,10 @@ export default function OperateurView({ state, user, reload }) {
       )}
 
       {myTasks.length === 0 && (
-        <div className="cyber-card p-6 text-center text-xs text-slate-400">
-          Aucune opération validée affectée à votre poste.
+        <div className="cyber-card p-6 text-center text-xs text-slate-300 space-y-1.5">
+          <div className="text-sm font-semibold text-white">Aucune tâche pour l’instant</div>
+          <div>Rien n’est encore publié pour votre poste. Dès que le chef d’atelier publie le planning, votre travail apparaît ici tout seul.</div>
+          <div className="text-slate-400">Vous n’avez rien à faire de votre côté : attendez ou demandez au chef d’atelier.</div>
         </div>
       )}
 
@@ -347,11 +349,11 @@ export default function OperateurView({ state, user, reload }) {
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <span className="font-mono-num text-xs text-[#22D3EE]">{p.id}</span>
-                <span className="px-1.5 py-0.5 rounded bg-[#0B0F14] border border-[#1E2A38] text-[10px] font-mono-num text-slate-300 flex items-center gap-1">
+                <span className="px-1.5 py-0.5 rounded bg-[#0B0F14] border border-[#1E2A38] text-[11px] font-mono-num text-slate-300 flex items-center gap-1">
                   <Layers className="w-3 h-3 text-[#22D3EE]" /> Op {opIndex}/{opsTotal}
                 </span>
               </div>
-              <span className={`px-2 py-0.5 rounded-[4px] border text-[10px] ${
+              <span className={`px-2 py-0.5 rounded-[4px] border text-[11px] ${
                 op.statut === 'Panne machine' ? 'bg-red-500/15 text-red-300 border-red-500/40' :
                 op.statut === 'En pause' ? 'bg-amber-500/15 text-amber-300 border-amber-500/40' :
                 op.statut === 'Terminée' ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40' :
@@ -369,7 +371,7 @@ export default function OperateurView({ state, user, reload }) {
                 {op.libelle} · <span className="text-slate-300">{op.machine}</span>
               </div>
               {(op.tempsReglageMin > 0 || op.tempsUnitaireMin > 0) && (
-                <div className="text-[10px] font-mono-num text-slate-400 mt-0.5">
+                <div className="text-[11px] font-mono-num text-slate-400 mt-0.5">
                   Réglage : {op.tempsReglageMin || 0} min · Usinage : {op.tempsUnitaireMin > 0 ? `${p.quantitePrevue} × ${op.tempsUnitaireMin} min` : `${Math.max(0, (op.tempsPrevuMin || 0) - (op.tempsReglageMin || 0))} min`}
                 </div>
               )}
@@ -412,7 +414,7 @@ export default function OperateurView({ state, user, reload }) {
 
             {/* DOSSIER TECHNIQUE BE — CONSULTATION DIRECTE OPERATEUR */}
             <div className="bg-[#0B0F14] border border-[#1E2A38] rounded-[6px] p-3 text-xs space-y-2">
-              <div className="text-[10px] uppercase tracking-wider text-slate-500 font-semibold">Dossier Technique BE (Révision active)</div>
+              <div className="text-[11px] uppercase tracking-wider text-slate-400 font-semibold">Dossier Technique BE (Révision active)</div>
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-slate-400 flex items-center gap-1.5"><FileText className="w-3.5 h-3.5 text-[#22D3EE]" /> Plan</span>
@@ -514,7 +516,7 @@ export default function OperateurView({ state, user, reload }) {
 
                 {/* PARTIAL PROGRESS IN-SHIFT */}
                 <div className="bg-[#0B0F14] border border-[#1E2A38] rounded-[6px] p-2.5 flex flex-wrap items-center gap-2 text-xs">
-                  <span className="text-[10px] text-slate-400">Pointage partiel :</span>
+                  <span className="text-[11px] text-slate-400">Pointage partiel :</span>
                   <input
                     type="number"
                     min="0"
@@ -523,7 +525,7 @@ export default function OperateurView({ state, user, reload }) {
                     className="w-16 p-1 rounded bg-[#111821] border border-[#1E2A38] font-mono-num text-white text-center"
                     title="Qté bonne en cours"
                   />
-                  <span className="text-[10px] text-slate-500">ok /</span>
+                  <span className="text-[11px] text-slate-400">ok /</span>
                   <input
                     type="number"
                     min="0"
@@ -532,7 +534,7 @@ export default function OperateurView({ state, user, reload }) {
                     className="w-14 p-1 rounded bg-[#111821] border border-[#1E2A38] font-mono-num text-red-300 text-center"
                     title="Rebuts en cours"
                   />
-                  <span className="text-[10px] text-red-400">NC</span>
+                  <span className="text-[11px] text-red-400">NC</span>
                   <button
                     type="button"
                     disabled={isBusy}
@@ -546,11 +548,11 @@ export default function OperateurView({ state, user, reload }) {
                 <form onSubmit={e => handleFinish(p.id, op.id, e)} className="space-y-2.5 pt-2 border-t border-[#1E2A38]">
                   <div className="grid grid-cols-2 gap-2 text-xs">
                     <div>
-                      <label className="text-[10px] text-slate-400">Qté bonne finale</label>
+                      <label className="text-[11px] text-slate-400">Qté bonne finale</label>
                       <input name="qteBonne" type="number" min="0" defaultValue={op.quantiteAttendue>0?op.quantiteAttendue:p.quantitePrevue} className="w-full mt-1 p-2 rounded-[6px] bg-[#0B0F14] border border-[#1E2A38] font-mono-num text-white" />
                     </div>
                     <div>
-                      <label className="text-[10px] text-red-400">Qté rebut (NC)</label>
+                      <label className="text-[11px] text-red-400">Qté rebut (NC)</label>
                       <input name="qteRebut" type="number" min="0" defaultValue={op.quantiteRebut || 0} className="w-full mt-1 p-2 rounded-[6px] bg-[#0B0F14] border border-[#1E2A38] font-mono-num text-white" />
                     </div>
                   </div>
