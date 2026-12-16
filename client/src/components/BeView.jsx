@@ -21,9 +21,10 @@ function fileToBase64(file) {
 
 export default function BeView({ state, user, reload }) {
   const activePieces = (state.pieces || []).filter(p => !p.archived && p.statut !== 'Refusé');
-  // OF choisie mémorisé sur le poste (par compte) : on retrouve le même OF au retour dans le panneau.
+  // OF choisi mémorisé SUR LE POSTE (comme le brouillon) : on retrouve le même OF au retour
+  // dans le panneau, même après un changement de compte sur ce PC.
   const NO_OF = '__none__';
-  const pieceKey = 'atelier_be_piece_v1:' + (user?.id || 'anon');
+  const pieceKey = 'atelier_be_piece_v1';
   const [selectedPieceId, setSelectedPieceId] = useState(() => {
     try { return window.localStorage.getItem(pieceKey) || ''; } catch { return ''; }
   });

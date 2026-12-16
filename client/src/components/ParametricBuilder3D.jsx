@@ -412,7 +412,7 @@ export default function ParametricBuilder3D({ piece, onPublishToOf, onReload, us
   // on le reprend s'il n'y a pas de modification locale en cours.
   useEffect(() => {
     const off = onDraftChange(detail => {
-      if (!detail || detail.userId !== userKeyRef.current) return;
+      if (!detail) return;
       if (detail.owner === sourceIdRef.current) return;
       if (dirtyRef.current) return;
       const d = readDraft(userKeyRef.current);
