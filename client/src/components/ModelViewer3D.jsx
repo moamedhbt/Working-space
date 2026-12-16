@@ -271,6 +271,8 @@ export default function ModelViewer3D({
     let animId;
     const animate = () => {
       animId = requestAnimationFrame(animate);
+      // Panneau caché : on ne dessine pas pour rien.
+      if (el && el.getClientRects().length === 0) return;
       controls.update();
       renderer.render(scene, camera);
     };

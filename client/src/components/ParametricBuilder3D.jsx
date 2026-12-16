@@ -479,6 +479,8 @@ export default function ParametricBuilder3D({ piece, onPublishToOf, onReload, us
     let rafId;
     const animate = () => {
       rafId = requestAnimationFrame(animate);
+      // Panneau caché (on est sur un autre panneau) : on ne dessine pas pour rien.
+      if (el && el.getClientRects().length === 0) return;
       controls.update();
       renderer.render(scene, camera);
     };

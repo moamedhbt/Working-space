@@ -40,6 +40,26 @@ class ViewErrorBoundary extends React.Component {
   }
 }
 
+// Un panneau déjà ouvert reste monté (juste caché) quand on va ailleurs :
+// on retrouve exactement où on en était (chat, formulaire, filtres, brouillon 3D...).
+function Pane({ active, children }) {
+  // Au retour sur le panneau : prévenir les vues 3D (canvas) de recalculer leur taille,
+  // car pendant qu'elles étaient cachées la fenêtre a pu changer de dimensions.
+  useEffect(() => {
+    if (!active) return undefined;
+    const t = setTimeout(() => { try { window.dispatchEvent(new Event('resize')); } catch {} }, 60);
+    return () => clearTimeout(t);
+  }, [active]);
+  return (
+    <div
+      style={active ? undefined : { display: 'none' }}
+      aria-hidden={active ? undefined : true}
+    >
+      {children}
+    </div>
+  );
+}
+
 function defaultTabForRole(role) {
   if (role === 'directeur') return 'overview';
   if (role === 'chef') return 'chef';
@@ -56,6 +76,8 @@ export default function App() {
   const [syncError, setSyncError] = useState('');
   const [state, setState] = useState({ users: [], machines: [], pieces: [], pannes: [], auditLogs: [] });
   const [tab, setTab] = useState('overview');
+  // Panneaux déjà ouverts pendant cette session : ils restent montés pour ne rien perdre.
+  const [visitedTabs, setVisitedTabs] = useState({ overview: true });
   const [directionProposal, setDirectionProposal] = useState(null);
   const [directionChats, setDirectionChats] = useState([]);
   const [directionChatId, setDirectionChatId] = useState('');
@@ -109,7 +131,9 @@ export default function App() {
       .then(res => {
         if (res.user) {
           setUser(res.user);
-          setTab(defaultTabForRole(res.user.role));
+          const dt = defaultTabForRole(res.user.role);
+          setTab(dt);
+          setVisitedTabs({ [dt]: true });
         }
       })
       .catch(err => {
@@ -160,7 +184,15 @@ export default function App() {
     setDirectionProposal(null);
     resetDirectionChats();
     setUser(u);
-    setTab(defaultTabForRole(u.role));
+    const dt = defaultTabForRole(u.role);
+    setTab(dt);
+    setVisitedTabs({ [dt]: true });
+  }
+
+  // Toute navigation passe ici : le panneau visité reste monté (caché) ensuite.
+  function goTab(id) {
+    setVisitedTabs(v => (v[id] ? v : { ...v, [id]: true }));
+    setTab(id);
   }
 
   async function handleLogout() {
@@ -247,7 +279,7 @@ export default function App() {
                   return (
                     <button
                       key={id}
-                      onClick={() => setTab(id)}
+                      onClick={() => goTab(id)}
                       className={`w-full px-2.5 py-2 rounded-[6px] text-xs font-medium flex items-center gap-2.5 transition cursor-pointer ${
                         active
                           ? 'bg-[#22D3EE]/10 text-[#22D3EE] border border-[#22D3EE]/30 shadow-[0_0_12px_rgba(34,211,238,0.12)]'
@@ -332,15 +364,45 @@ export default function App() {
               </button>
             </div>
           )}
-          <ViewErrorBoundary key={tab}>
-            {['overview', 'pilotage', 'planning', 'simulator', 'dossiers', 'admin', 'tokens'].includes(tab) && (
-              <DirectionView state={state} user={user} reload={reload} activePanel={tab} search={search} onOpenPlanning={() => setTab('planning')} directionProposal={directionProposal} directionMessages={directionMessages} setDirectionMessages={setDirectionMessages} directionChats={directionChats} directionChatId={directionChatId} directionChatsLoading={directionChatsLoading} directionChatsError={directionChatsError} onSelectDirectionChat={setDirectionChatId} onNewDirectionChat={newDirectionChat} onDirectionProposal={proposal=>{setDirectionProposal(proposal);setTab('planning')}} onOpenTokens={() => setTab('tokens')} onOpenChef={() => setTab('chef')} />
-            )}
-            {tab === 'chef' && <ChefView state={state} user={user} reload={reload} search={search} />}
-            {tab === 'be' && <BeView state={state} user={user} reload={reload} />}
-            {tab === 'operateur' && <OperateurView state={state} user={user} reload={reload} />}
-            {tab === 'tv' && <TvView state={state} />}
-          </ViewErrorBoundary>
+          {/* CHAQUE PANNEAU VISITÉ RESTE MONTÉ (simplement caché) : on retrouve exactement
+              où on en était en revenant dessus (chat, formulaire, filtres, dessin 3D...). */}
+          {isDir && ['overview', 'pilotage', 'planning', 'simulator', 'dossiers', 'admin', 'tokens'].map(pane => visitedTabs[pane] && (
+            <Pane key={pane} active={tab === pane}>
+              <ViewErrorBoundary>
+                <DirectionView state={state} user={user} reload={reload} activePanel={pane} search={search} onOpenPlanning={() => goTab('planning')} directionProposal={directionProposal} directionMessages={directionMessages} setDirectionMessages={setDirectionMessages} directionChats={directionChats} directionChatId={directionChatId} directionChatsLoading={directionChatsLoading} directionChatsError={directionChatsError} onSelectDirectionChat={setDirectionChatId} onNewDirectionChat={newDirectionChat} onDirectionProposal={proposal=>{setDirectionProposal(proposal);goTab('planning')}} onOpenTokens={() => goTab('tokens')} onOpenChef={() => goTab('chef')} />
+              </ViewErrorBoundary>
+            </Pane>
+          ))}
+          {visitedTabs.chef && (
+            <Pane active={tab === 'chef'}>
+              <ViewErrorBoundary>
+                <ChefView state={state} user={user} reload={reload} search={search} />
+              </ViewErrorBoundary>
+            </Pane>
+          )}
+          {visitedTabs.be && (
+            <Pane active={tab === 'be'}>
+              <ViewErrorBoundary>
+                <BeView state={state} user={user} reload={reload} />
+              </ViewErrorBoundary>
+            </Pane>
+          )}
+          {visitedTabs.operateur && (
+            <Pane active={tab === 'operateur'}>
+              <ViewErrorBoundary>
+                <OperateurView state={state} user={user} reload={reload} />
+              </ViewErrorBoundary>
+            </Pane>
+          )}
+          {/* TV = affichage pur (aucune saisie) : elle s'arrête quand on la quitte,
+              pour ne pas interroger le serveur en arrière-plan pour rien. */}
+          {tab === 'tv' && (
+            <Pane active>
+              <ViewErrorBoundary>
+                <TvView state={state} />
+              </ViewErrorBoundary>
+            </Pane>
+          )}
         </main>
       </div>
 
@@ -351,7 +413,7 @@ export default function App() {
           return (
             <button
               key={id}
-              onClick={() => setTab(id)}
+              onClick={() => goTab(id)}
               className={`flex flex-col items-center shrink-0 gap-0.5 px-2.5 py-1 text-[10px] ${tab === id ? 'text-[#22D3EE]' : 'text-slate-400'}`}
             >
               <Icon className="w-4 h-4" />
