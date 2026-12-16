@@ -147,7 +147,13 @@ async function initPool() {
     ssl: cfg.ssl,
     max: Math.min(20, Math.max(1, Number(process.env.PG_POOL_MAX) || 10)),
     connectionTimeoutMillis: 15000,
-    idleTimeoutMillis: 30000
+    idleTimeoutMillis: 30000,
+    // Garde-fous : sans eux, une requête bloquée (verrou, base en veille) attendrait indéfiniment.
+    statement_timeout: Number(process.env.PG_STATEMENT_TIMEOUT_MS) || 20000,
+    query_timeout: Number(process.env.PG_QUERY_TIMEOUT_MS) || 25000,
+    lock_timeout: Number(process.env.PG_LOCK_TIMEOUT_MS) || 10000,
+    idle_in_transaction_session_timeout: 60000,
+    application_name: 'atelier'
   });
   pool.on('error', () => console.warn('PostgreSQL : connexion inactive interrompue.'));
   poolInfo = cfg;

@@ -866,14 +866,20 @@ async function seedInitialData() {
 }
 
 async function initDB() {
+  const started = Date.now();
   await pgcore.initPool();
   if (!fs.existsSync(UPLOADS_DIR)) fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+  const t0 = Date.now();
+  await pgcore.rawQuery('SELECT 1');
+  console.log(`PostgreSQL : connexion établie (${Date.now() - t0} ms).`);
   await createSchema();
+  console.log('PostgreSQL : schéma vérifié.');
   await seedInitialData();
   const pieces = await queryAll('SELECT id FROM pieces');
   for (const p of pieces) {
     await syncPieceFromOperations(p.id);
   }
+  console.log(`PostgreSQL : initialisation terminée en ${Date.now() - started} ms (${pieces.length} pièce(s)).`);
   return pgcore.getPool();
 }
 
