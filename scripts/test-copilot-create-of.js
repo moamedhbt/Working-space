@@ -89,7 +89,7 @@ const { remapRow } = require('../src/db/pgcore');
 
       // 2) Un opérateur ne peut pas confirmer (403) ; un snapshot falsifié → 409 ; un mauvais snapshot → 400
       const u = (await req('/api/login', 'POST', { username: 'karim', password: '1234' })).data.token;
-      const payload = { snapshot: n.snapshot, nom: n.nom, client: n.client, quantite: n.quantitePrevue, urgence: n.urgence, matiere: 'Polyamide', delai: '', operations: n.operations.map(o => ({ libelle: o.libelle, machine: o.machineNom })) };
+      const payload = { requestKey: 'req-test-0001', snapshot: n.snapshot, nom: n.nom, client: n.client, quantite: n.quantitePrevue, urgence: n.urgence, matiere: 'Polyamide', delai: '', operations: n.operations.map(o => ({ libelle: o.libelle, machine: o.machineNom })) };
       assert.equal((await req('/api/direction/confirm-new-of', 'POST', payload, u)).status, 403, 'opérateur refusé');
       assert.equal((await req('/api/direction/confirm-new-of', 'POST', { ...payload, quantite: 999 }, d)).status, 409, 'aperçu modifié refusé');
       assert.equal((await req('/api/direction/confirm-new-of', 'POST', { ...payload, snapshot: 'abc' }, d)).status, 400, 'snapshot invalide');
@@ -109,10 +109,14 @@ const { remapRow } = require('../src/db/pgcore');
       assert.equal(mNames[ops[0].machineid], 'Tour CNC 1');
       assert(/fraiseuse/i.test(mNames[ops[1].machineid]));
       assert.equal(mNames[ops[2].machineid], 'Poste Contrôle Qualité');
-      // rejeu de la même confirmation → la nouvelle empreinte ne correspond plus (l'OF a changé) ou la création reste unique
+      // 3 bis) le même clic renvoyé deux fois (double-clic, réseau) ne crée PAS un deuxième OF : même clé → même OF
       const replay = await req('/api/direction/confirm-new-of', 'POST', payload, d);
-      assert([200, 409].includes(replay.status), 'rejeu neutralisé');
-      if (replay.status === 200) assert.notEqual(replay.data.id, conf.data.id);
+      assert.equal(replay.status, 200, 'rejeu accepté mais sans nouvelle création');
+      assert.equal(replay.data.id, conf.data.id, 'même clé → même OF');
+      assert.equal(replay.data.already, true, 'rejeu signalé');
+      assert.equal(Number((await sql.query('SELECT COUNT(*) AS c FROM pieces')).rows[0].c), before + 1, 'un seul OF créé au total');
+      // sans clé de demande → refus (400)
+      assert.equal((await req('/api/direction/confirm-new-of', 'POST', { ...payload, requestKey: undefined }, d)).status, 400, 'clé manquante refusée');
 
       // 4) Sans nom → message simple, aucune création
       mockAnswer = { answer: 'Il me faut au moins le nom de la pièce.', action: 'create_of', nom: '', quantite: 2 };

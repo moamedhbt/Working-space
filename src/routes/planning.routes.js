@@ -462,6 +462,14 @@ router.post('/direction/confirm-approval',auth,requireRole('directeur'),async (r
  res.json({ok:true});
 });
 
+// Anti-rejeu : une même confirmation (clé de demande) ne peut créer qu'un seul OF, même en double-clic.
+let newOfDedupeReady = false;
+async function ensureNewOfDedupe() {
+  if (newOfDedupeReady) return;
+  await runSql("CREATE TABLE IF NOT EXISTS ai_new_of_requests (requestkey TEXT PRIMARY KEY, userid TEXT NOT NULL, pieceid TEXT NOT NULL, createdat BIGINT NOT NULL)");
+  newOfDedupeReady = true;
+}
+
 // Aperçu d'un NOUVEL OF proposé par le copilote : rien n'est créé avant la confirmation humaine.
 // Les machines sont retrouvées par NOM ou par TYPE (jamais besoin d'identifiant technique).
 async function buildNewOfPreview(user, data) {
@@ -513,13 +521,21 @@ async function buildNewOfPreview(user, data) {
 
 router.post('/direction/confirm-new-of', auth, requireRole('directeur', 'chef'), async (req, res, next) => {
   try {
-    const { snapshot, nom, client, quantite, urgence, matiere, delai, operations } = req.body || {};
+    const { requestKey, snapshot, nom, client, quantite, urgence, matiere, delai, operations } = req.body || {};
     if (typeof snapshot !== 'string' || !/^[a-f0-9]{64}$/.test(snapshot)) return res.status(400).json({ error: 'Confirmation invalide.' });
+    const key = typeof requestKey === 'string' && /^[a-zA-Z0-9-]{8,80}$/.test(requestKey) ? requestKey : '';
+    if (!key) return res.status(400).json({ error: 'Confirmation invalide (clé de demande manquante).' });
+    await ensureNewOfDedupe();
+    const seen = await queryOne('SELECT pieceid FROM ai_new_of_requests WHERE requestkey=?', [key]);
+    if (seen) return res.json({ ok: true, id: seen.pieceId, already: true });
     const rebuilt = await buildNewOfPreview(req.user, { nom, client, quantite, urgence, matiere, delai, operations });
     if (rebuilt.error) return res.status(400).json({ error: rebuilt.error });
     if (rebuilt.preview.snapshot !== snapshot) return res.status(409).json({ error: 'La proposition a changé. Demandez un nouvel aperçu.' });
+    const claimed = await queryOne('INSERT INTO ai_new_of_requests (requestkey, userid, pieceid, createdat) VALUES (?,?,?,?) ON CONFLICT (requestkey) DO NOTHING RETURNING requestkey', [key, req.user.id, '', Date.now()]);
+    if (!claimed) { const again = await queryOne('SELECT pieceid FROM ai_new_of_requests WHERE requestkey=?', [key]); return res.json({ ok: true, id: again?.pieceId || '', already: true }); }
     const result = await createPieceFromInput(req, rebuilt.input);
-    if (result.error) return res.status(result.status || 400).json({ error: result.error });
+    if (result.error) { await runSql('DELETE FROM ai_new_of_requests WHERE requestkey=?', [key]); return res.status(result.status || 400).json({ error: result.error }); }
+    await runSql('UPDATE ai_new_of_requests SET pieceid=? WHERE requestkey=?', [result.id, key]);
     await logAudit(req.user, 'OF CRÉÉ (assistant)', `${result.id} — ${rebuilt.preview.nom} (${rebuilt.preview.quantitePrevue} pcs) après aperçu et confirmation`);
     res.json({ ok: true, id: result.id });
   } catch (err) { next(err); }
