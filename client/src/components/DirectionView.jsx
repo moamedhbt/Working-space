@@ -1249,7 +1249,7 @@ export default function DirectionView({ state, user, reload, activePanel = 'over
             )}
           </div>
           <div className="flex gap-2">
-            <button onClick={runSimulation} className="px-4 py-2 rounded-[6px] bg-[#22D3EE] text-[#0B0F14] text-xs font-semibold cursor-pointer">Simuler l'impact</button>
+            <button onClick={runSimulation} disabled={!activeMachines.some(m => m.id === sim.machineId)} className="px-4 py-2 rounded-[6px] bg-[#22D3EE] text-[#0B0F14] text-xs font-semibold cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed">{activeMachines.some(m => m.id === sim.machineId) ? "Simuler l'impact" : 'Chargement des machines…'}</button>
             {simResult?.ok && simResult.input === JSON.stringify(sim) && <button onClick={validateSimulation} className="px-4 py-2 rounded-[6px] bg-emerald-600 text-white text-xs font-medium cursor-pointer">Valider & Créer OF</button>}
           </div>
           {simResult && simResult.input === JSON.stringify(sim) && (
