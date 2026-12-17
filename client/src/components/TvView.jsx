@@ -30,14 +30,21 @@ function MachineCard({machine,index}) {
   const current=machine.running[0],next=machine.queue[0];
   const down=!!machine.enPanne || machine.running.some(x=>x.status==='Panne machine');
   const paused=!down && current?.status==='En pause';
-  const status=down?'Panne':paused?'En pause':current?'En production':'En attente';
+  const status=down?'En panne':paused?'En pause':current?'En production':'En attente';
   const color=down?'danger':paused?'warning':current?'active':'idle';
   const recorded=current?Math.max(0,Number(current.quantity)||0):0,total=current?Math.max(0,Number(current.totalQuantity)||0):0;
   const progress=total>0?Math.min(100,Math.round(recorded/total*100)):0;
   return <article className={`tv-machine tv-machine--${color}`} style={{'--card-index':index}} aria-label={`${machine.nom} · ${status}`}>
-    <div className="tv-machine-top"><div className="tv-machine-title"><div className="tv-machine-icon"><Factory/></div><div className="tv-machine-names"><div className="tv-machine-type">{machine.type||'MACHINE'}</div><h3>{machine.nom}</h3></div></div><span className={`tv-state tv-state--${color}`}><span className="tv-state-dot"/>{status}</span></div>
-    {current?<div className="tv-current"><div className="tv-small-label"><span className="tv-label-line"/> TRAVAIL RÉEL · {current.status.toUpperCase()}</div><div className="tv-of-line"><strong>{current.ofId}</strong><span className="tv-of-name">{current.piece}</span></div><div className="tv-operation">{current.operation}</div><div className="tv-current-meta"><span>Opérateur <b>{current.operator}</b></span><span>Qté déclarée <b>{recorded} / {total || '—'}</b></span></div><div className="tv-progress" aria-label={`Quantité déclarée : ${recorded} sur ${total}`}><span style={{width:`${progress}%`}}/></div>{!current.published&&<div className="tv-unpublished">Travail en cours · planning non publié</div>}{machine.running.length>1&&<div className="tv-unpublished">{machine.running.length} opérations actives sur cette machine · à vérifier</div>}</div>:<div className="tv-current tv-current--empty"><div className="tv-empty-icon">{down?<AlertTriangle/>:paused?<Pause/>:<Clock3/>}</div><div className="tv-empty-title">{down?'Machine en panne':'Aucune opération en cours'}</div><div className="tv-empty-description">{down?'Consultez le chef d’atelier pour la reprise.':'La prochaine opération publiée apparaît ci-dessous.'}</div></div>}
-    <div className="tv-next"><div className="tv-next-icon"><ArrowDownRight/></div><div className="tv-next-body"><div className="tv-next-label">À SUIVRE · PLANNING PUBLIÉ</div>{next?<div className="tv-next-text"><strong>{next.ofId}</strong><span>{next.operation}</span></div>:<div className="tv-next-text tv-muted">Aucune étape planifiée</div>}</div>{next&&<div className={`tv-next-date ${next.plannedPast?'tv-next-date--late':''}`}><b>{next.plannedStart}</b><span>{slotDate(next.plannedDate)}{next.plannedPast?' · prévu dépassé':''}</span></div>}</div>
+    <div className="tv-machine-top"><div className="tv-machine-title"><div className="tv-machine-icon"><Factory/></div><div className="tv-machine-names"><h3>{machine.nom}</h3></div></div><span className={`tv-state tv-state--${color}`}><span className="tv-state-dot"/>{status}</span></div>
+    {current?<div className="tv-current">
+      <div className="tv-small-label">{paused?'TRAVAIL EN PAUSE':down?'TRAVAIL ARRÊTÉ':'EN COURS'}</div>
+      <div className="tv-of-line"><span className="tv-of-name">{current.piece}</span><strong>{current.ofId}</strong></div>
+      <div className="tv-operation">{current.operation}</div>
+      <div className="tv-current-meta"><span>Opérateur <b>{current.operator}</b></span><span>Pièces bonnes <b>{recorded} / {total || '—'}</b></span></div>
+      <div className="tv-progress" aria-label={`Pièces bonnes : ${recorded} sur ${total}`}><span style={{width:`${progress}%`}}/></div>
+      {!current.published&&<div className="tv-unpublished">Planning non publié</div>}{machine.running.length>1&&<div className="tv-unpublished">{machine.running.length} opérations en cours · à vérifier</div>}
+    </div>:<div className="tv-current tv-current--empty"><div className="tv-empty-title">{down?'Machine en panne':'Aucun travail en cours'}</div></div>}
+    <div className="tv-next"><div className="tv-next-icon"><ArrowDownRight/></div><div className="tv-next-body"><div className="tv-next-label">ENSUITE · PLANNING PUBLIÉ</div>{next?<div className="tv-next-text"><strong>{next.ofId}</strong><span>{next.operation}</span></div>:<div className="tv-next-text tv-muted">Aucun travail prévu</div>}</div>{next&&<div className={`tv-next-date ${next.plannedPast?'tv-next-date--late':''}`}><b>{next.plannedStart}</b><span>{slotDate(next.plannedDate)}{next.plannedPast?' · prévu dépassé':''}</span></div>}</div>
   </article>;
 }
 
@@ -50,10 +57,8 @@ export default function TvView({kiosk=false,onSessionLost}) {
   const [reduced,setReduced]=useState(()=>window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   const tight=kiosk||full;
   const machines=board?.machines||[];
-  // En mode TV : toute la grille remplit l'écran, sans page (sauf si trop de machines).
-  const grid=layout.small?{cols:1,rows:Math.max(1,machines.length)}:gridFor(machines.length,layout.ratio);
-  const maxPerPage=layout.small?2:grid.cols*grid.rows;
-  const pageSize=layout.small?2:Math.max(1,Math.min(maxPerPage, machines.length||1));
+  // Garder des cartes lisibles : les autres machines défilent automatiquement.
+  const pageSize=layout.small?2:Math.max(1,Math.min(6,machines.length||1));
   const pages=Math.max(1,Math.ceil(machines.length/pageSize));
   const eff=layout.small?{cols:1,rows:2}:gridFor(Math.min(pageSize,machines.length||pageSize),layout.ratio);
   const cols=eff.cols, rows=eff.rows;
@@ -65,7 +70,7 @@ export default function TvView({kiosk=false,onSessionLost}) {
   useEffect(()=>{const narrow=window.matchMedia('(max-width: 700px)'),motion=window.matchMedia('(prefers-reduced-motion: reduce)');const change=()=>{setLayout({small:narrow.matches,landscape:isLandscape(),ratio:(window.innerWidth*0.96)/Math.max(1,window.innerHeight*0.62)});setReduced(motion.matches)};narrow.addEventListener('change',change);motion.addEventListener('change',change);window.addEventListener('orientationchange',change);return()=>{narrow.removeEventListener('change',change);motion.removeEventListener('change',change);window.removeEventListener('orientationchange',change)}},[]);
 
   useEffect(()=>{setPage(p=>Math.min(p,pages-1))},[pages]);
-  useEffect(()=>{if(!playing||reduced||pages<=1)return;const timer=setInterval(()=>setPage(p=>(p+1)%pages),12000);return()=>clearInterval(timer)},[playing,reduced,pages]);
+  useEffect(()=>{if(!playing||(!kiosk&&reduced)||pages<=1)return;const timer=setInterval(()=>setPage(p=>(p+1)%pages),12000);return()=>clearInterval(timer)},[playing,reduced,pages,kiosk]);
 
   const enterFullscreen=useCallback(async()=>{setFsError('');try{if(!document.fullscreenElement&&root.current?.requestFullscreen)await root.current.requestFullscreen()}catch{/* la TV n'accepte pas le plein écran : le mode kiosque remplit déjà l'écran */}},[]);
 
