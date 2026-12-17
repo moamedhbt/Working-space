@@ -82,10 +82,32 @@ export default function App() {
   const [directionChats, setDirectionChats] = useState([]);
   const [directionChatId, setDirectionChatId] = useState('');
   const [directionChatsLoading, setDirectionChatsLoading] = useState(false), [directionChatsError, setDirectionChatsError] = useState('');
+  const [directionDrafts, setDirectionDrafts] = useState({});
   const directionMessages = directionChats.find(chat => chat.id === directionChatId)?.messages || [];
   const setDirectionMessages = update => { const id = directionChatId; setDirectionChats(chats => chats.map(chat => chat.id === id ? { ...chat, messages: typeof update === 'function' ? update(chat.messages) : update } : chat)); };
-  function newDirectionChat() { const id = freshChatId(); setDirectionChats(chats => [...chats, { id, messages: [] }]); setDirectionChatId(id); }
-  function resetDirectionChats() { setDirectionChats([]); setDirectionChatId(''); setDirectionChatsError(''); }
+  function selectDirectionChat(id) { setDirectionChatId(id); try { localStorage.setItem(`atelier_direction_selected_${user.id}`,id); } catch {} }
+  function newDirectionChat() { const id = freshChatId(); setDirectionChats(chats => [...chats, { id, messages: [] }]); selectDirectionChat(id); }
+  function updateDirectionDraft(id, value) {
+    setDirectionDrafts(previous => {
+      const next={...previous}; if(value) next[id]=value; else delete next[id];
+      try { localStorage.setItem(`atelier_direction_drafts_${user.id}`,JSON.stringify(next)); } catch {}
+      return next;
+    });
+  }
+  async function renameDirectionChat(id, title) {
+    const chat=directionChats.find(c=>c.id===id);
+    if(chat?.messages.some(m=>m.role==='assistant')) await api(`/api/direction/conversations/${encodeURIComponent(id)}`, 'PATCH', {title});
+    setDirectionChats(chats=>chats.map(c=>c.id===id?{...c,title}:c));
+  }
+  async function deleteDirectionChat(id) {
+    const chat=directionChats.find(c=>c.id===id);
+    if(chat?.messages.some(m=>m.role==='assistant')) { try { await api(`/api/direction/conversations/${encodeURIComponent(id)}`, 'DELETE'); } catch(e) { if(e.status!==404) throw e; } }
+    updateDirectionDraft(id,'');
+    const remaining=directionChats.filter(c=>c.id!==id);
+    if(!remaining.length){const next={id:freshChatId(),messages:[]};setDirectionChats([next]);selectDirectionChat(next.id)}
+    else {setDirectionChats(remaining);if(directionChatId===id)selectDirectionChat(remaining[0].id)}
+  }
+  function resetDirectionChats() { setDirectionChats([]); setDirectionChatId(''); setDirectionDrafts({}); setDirectionChatsError(''); }
   const [collapsed, setCollapsed] = useState(false);
   const [search, setSearch] = useState('');
   const [clock, setClock] = useState(new Date().toLocaleTimeString('fr-FR'));
@@ -168,13 +190,18 @@ export default function App() {
   useEffect(() => {
     if (!user?.id || user.role !== 'directeur') return;
     let alive = true; setDirectionChatsLoading(true); setDirectionChatsError('');
+    let localDrafts={}, selected='';
+    try { const raw=JSON.parse(localStorage.getItem(`atelier_direction_drafts_${user.id}`)||'{}'); if(raw&&typeof raw==='object'&&!Array.isArray(raw)) for(const [id,text] of Object.entries(raw)) if(/^[a-zA-Z0-9_-]{1,80}$/.test(id)&&typeof text==='string'&&text.trim())localDrafts[id]=text.slice(0,2000); selected=localStorage.getItem(`atelier_direction_selected_${user.id}`)||''; } catch {}
+    setDirectionDrafts(localDrafts);
     api('/api/direction/conversations').then(data => {
       if (!alive) return;
-      const chats = Array.isArray(data.chats) && data.chats.length ? data.chats : [{ id: freshChatId(), messages: [] }];
-      setDirectionChats(chats); setDirectionChatId(chats[0].id);
+      const chats = Array.isArray(data.chats) ? data.chats : [];
+      for(const id of Object.keys(localDrafts)) if(!chats.some(c=>c.id===id)) chats.unshift({id,messages:[]});
+      if(!chats.length) chats.push({id:freshChatId(),messages:[]});
+      setDirectionChats(chats); setDirectionChatId(chats.some(c=>c.id===selected)?selected:chats[0].id);
     }).catch(() => {
       if (!alive) return;
-      const id = freshChatId(); setDirectionChats([{ id, messages: [] }]); setDirectionChatId(id);
+      const ids=Object.keys(localDrafts),id=ids.includes(selected)?selected:(ids[0]||freshChatId()); setDirectionChats((ids.length?ids:[id]).map(id=>({id,messages:[]}))); setDirectionChatId(id);
       setDirectionChatsError('Historique indisponible : les anciennes discussions ne sont pas chargées.');
     }).finally(() => { if (alive) setDirectionChatsLoading(false); });
     return () => { alive = false; };
@@ -369,7 +396,7 @@ export default function App() {
           {isDir && ['overview', 'pilotage', 'planning', 'simulator', 'dossiers', 'admin', 'tokens'].map(pane => visitedTabs[pane] && (
             <Pane key={pane} active={tab === pane}>
               <ViewErrorBoundary>
-                <DirectionView state={state} user={user} reload={reload} activePanel={pane} search={search} onOpenPlanning={() => goTab('planning')} directionProposal={directionProposal} directionMessages={directionMessages} setDirectionMessages={setDirectionMessages} directionChats={directionChats} directionChatId={directionChatId} directionChatsLoading={directionChatsLoading} directionChatsError={directionChatsError} onSelectDirectionChat={setDirectionChatId} onNewDirectionChat={newDirectionChat} onDirectionProposal={proposal=>{setDirectionProposal(proposal);goTab('planning')}} onOpenTokens={() => goTab('tokens')} onOpenChef={() => goTab('chef')} />
+                <DirectionView state={state} user={user} reload={reload} activePanel={pane} search={search} onOpenPlanning={() => goTab('planning')} directionProposal={directionProposal} directionMessages={directionMessages} setDirectionMessages={setDirectionMessages} directionChats={directionChats} directionChatId={directionChatId} directionChatsLoading={directionChatsLoading} directionChatsError={directionChatsError} directionDraft={directionDrafts[directionChatId]||''} onChangeDirectionDraft={value=>updateDirectionDraft(directionChatId,value)} onSelectDirectionChat={selectDirectionChat} onNewDirectionChat={newDirectionChat} onRenameDirectionChat={renameDirectionChat} onDeleteDirectionChat={deleteDirectionChat} onDirectionProposal={proposal=>{setDirectionProposal(proposal);goTab('planning')}} onOpenTokens={() => goTab('tokens')} onOpenChef={() => goTab('chef')} />
               </ViewErrorBoundary>
             </Pane>
           ))}

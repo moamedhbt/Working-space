@@ -317,6 +317,22 @@ router.get('/direction/conversations',auth,requireRole('directeur'),async(req,re
   } catch (error) { next(error); }
 });
 
+// Chaque discussion appartient au compte directeur courant.
+router.patch('/direction/conversations/:id',auth,requireRole('directeur'),async(req,res,next)=>{
+  try {
+    const title=typeof req.body?.title==='string'?req.body.title.trim():'';
+    if(!title||title.length>100)return res.status(400).json({error:'Choisissez un titre de 1 à 100 caractères.'});
+    if(!await directionConversations.rename(req.user.id,req.params.id,title))return res.status(404).json({error:'Discussion introuvable.'});
+    res.json({ok:true,title});
+  } catch(error){next(error)}
+});
+router.delete('/direction/conversations/:id',auth,requireRole('directeur'),async(req,res,next)=>{
+  try {
+    if(!await directionConversations.remove(req.user.id,req.params.id))return res.status(404).json({error:'Discussion introuvable.'});
+    res.json({ok:true});
+  } catch(error){next(error)}
+});
+
 router.post('/direction/assistant',auth,requireRole('directeur'),async(req,res,next)=>{
  try {
   const question=String(req.body?.question||'').trim();

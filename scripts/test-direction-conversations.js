@@ -84,6 +84,21 @@ const { createTestDb, dropTestDb, envFor } = require('./test-db-pg');
     const cols = (await sql.query("SELECT column_name FROM information_schema.columns WHERE table_name='direction_conversation_messages'")).rows.map(x => x.column_name);
     assert.ok(!cols.some(c => /action|proposal|approval/.test(c)), 'aucune donnée d’action historique ne doit être stockée');
 
+    // Gestion personnelle : renommer, refuser les autres rôles, puis supprimer avec messages.
+    const update=(path,method,body,token)=>fetch(base+path,{method,headers:{Authorization:`Bearer ${token}`,'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{})});
+    // Un autre directeur ne peut ni lire ni modifier cette discussion.
+    r=await fetch(base+'/api/users',{method:'POST',headers:{Authorization:`Bearer ${dir}`,'Content-Type':'application/json'},body:JSON.stringify({nom:'Deuxième Directeur',username:'dir2',password:'1234',role:'directeur'})});assert.equal(r.status,201);
+    const dir2=await login('dir2');assert.deepStrictEqual((await (await get('/api/direction/conversations',dir2)).json()).chats,[]);
+    assert.equal((await update(`/api/direction/conversations/${convId}`,'PATCH',{title:'autre'},dir2)).status,404);
+    assert.equal((await update(`/api/direction/conversations/${convId}`,'DELETE',null,dir2)).status,404);
+    r=await update(`/api/direction/conversations/${convId}`,'PATCH',{title:'Planning semaine'},chef);assert.equal(r.status,403);
+    r=await update(`/api/direction/conversations/${convId}`,'PATCH',{title:'Planning semaine'},dir);assert.equal(r.status,200);
+    const renamed=(await (await get('/api/direction/conversations',dir)).json()).chats;assert.equal(renamed[0].title,'Planning semaine');
+    assert.equal((await update(`/api/direction/conversations/${convId}`,'PATCH',{title:' '},dir)).status,400);
+    assert.equal((await update(`/api/direction/conversations/${convId}`,'DELETE',null,chef)).status,403);
+    assert.equal((await update(`/api/direction/conversations/${convId}`,'DELETE',null,dir)).status,200);
+    assert.equal((await (await get('/api/direction/conversations',dir)).json()).chats.length,0);
+    assert.equal((await sql.query('SELECT count(*)::int AS n FROM direction_conversation_messages WHERE conversationid=$1',[convId])).rows[0].n,0);
     console.log('✅ Conversations Direction : réservées au directeur, sauvegarde texte seul et relecture.');
   } finally {
     if (proc) { const done = new Promise(r => proc.once('exit', r)); proc.kill('SIGTERM'); await done; }

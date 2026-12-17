@@ -4,14 +4,14 @@
 const { queryAll, queryOne, runSql, transaction } = require('./database');
 
 async function list(userId) {
-  const rows = await queryAll('SELECT id FROM direction_conversations WHERE userid = ? ORDER BY updatedatms DESC LIMIT 50', [userId]);
+  const rows = await queryAll('SELECT id, title, updatedatms FROM direction_conversations WHERE userid = ? ORDER BY updatedatms DESC LIMIT 50', [userId]);
   const chats = [];
-  for (const { id } of rows) {
+  for (const { id, title, updatedAtMs } of rows) {
     const messages = await queryAll(
       'SELECT role, text FROM direction_conversation_messages WHERE userid = ? AND conversationid = ? ORDER BY seq DESC LIMIT 200',
       [userId, id]
     );
-    chats.push({ id, messages: messages.reverse() });
+    chats.push({ id, title, updatedAtMs: Number(updatedAtMs), messages: messages.reverse() });
   }
   return chats;
 }
@@ -31,4 +31,11 @@ async function save(userId, id, question, answer, now = Date.now()) {
   });
 }
 
-module.exports = { list, save };
+async function rename(userId, id, title) {
+  return !!(await queryOne('UPDATE direction_conversations SET title = ? WHERE userid = ? AND id = ? RETURNING id', [title, userId, id]));
+}
+async function remove(userId, id) {
+  return !!(await queryOne('DELETE FROM direction_conversations WHERE userid = ? AND id = ? RETURNING id', [userId, id]));
+}
+
+module.exports = { list, save, rename, remove };
