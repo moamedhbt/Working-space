@@ -527,6 +527,9 @@ async function createPieceFromInput(req, b) {
       ? `Créé par ${req.user.nom} (${req.user.role}) — en attente de validation Directeur`
       : `Validé Direction · Délai ${delai}`
   );
+  if (b.matiereDispo === false && Number.isInteger(Number(b.delaiFournisseurSimulation)) && Number(b.delaiFournisseurSimulation) > 0) {
+    await logPieceEvent(id, req.user, 'simulation', 'Hypothèse du simulateur', `Délai fournisseur estimé : ${Number(b.delaiFournisseurSimulation)} jour(s) calendaires (à confirmer)`);
+  }
   return { ok: true, id, validationDirection: !!validationDirection };
 }
 

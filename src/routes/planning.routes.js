@@ -709,66 +709,55 @@ router.post(['/planning/optimize','/planning/ai-apply','/planning/save-batch','/
   res.status(410).json({error:'Cette ancienne fonction a été remplacée. Actualisez la page et utilisez le brouillon du planning.'});
 });
 
+// Estimation indicative, sans modifier le planning ni créer d'OF.
 router.post('/planning/simulate', auth, requireRole('directeur', 'chef'), async (req, res) => {
-  const {
-    quantite = 10,
-    machineId,
-    machine,
-    matiereDispo = true,
-    delaiFournisseurJours = 0,
-    tempsReglageMin = 15,
-    tempsParPieceMin = 0
-  } = req.body || {};
-
+  const b = req.body || {};
+  const qty = Number(b.quantite), setup = Number(b.tempsReglageMin), unit = Number(b.tempsParPieceMin);
+  const supplierDays = Number(b.delaiFournisseurJours);
   const missing = [];
-  if (!tempsParPieceMin || Number(tempsParPieceMin) <= 0) missing.push('Temps estimé par pièce (minutes)');
-  if (!matiereDispo && (!delaiFournisseurJours || Number(delaiFournisseurJours) <= 0)) {
-    missing.push('Délai fournisseur matière en Algérie (jours)');
+  if (!b.machineId) missing.push('Machine');
+  if (!Number.isInteger(qty) || qty < 1) missing.push('Quantité entière supérieure à zéro');
+  if (b.tempsReglageMin === '' || !Number.isFinite(setup) || setup < 0 || !Number.isInteger(setup)) missing.push('Temps de réglage en minutes entières');
+  if (!Number.isFinite(unit) || unit <= 0) missing.push('Minutes par pièce');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(b.delai || '') || !Number.isFinite(Date.parse(b.delai + 'T00:00:00Z')) || new Date(b.delai + 'T00:00:00Z').toISOString().slice(0, 10) !== b.delai) missing.push('Délai souhaité valide');
+  if (b.matiereDispo === false && (!Number.isInteger(supplierDays) || supplierDays < 1)) missing.push('Délai fournisseur en jours');
+  const m = b.machineId ? await queryOne('SELECT * FROM machines WHERE id = ? AND actif = 1', [b.machineId]) : null;
+  if (b.machineId && !m) missing.push('Machine active');
+  if (missing.length) return res.json({ ok: false, missing });
+
+  const activeOps = await queryAll(`SELECT o.id, o.tempsPrevuMin, o.tempsReelMin
+    FROM operations o JOIN pieces p ON p.id = o.pieceId
+    WHERE o.machineId = ? AND o.statut != 'Terminée'
+      AND p.statut NOT IN ('Clôturé', 'Refusé') AND COALESCE(p.archived, 0) = 0`, [m.id]);
+  const currentLoadMin = activeOps.reduce((sum, o) => sum + Math.max(0, Number(o.tempsPrevuMin ?? 60) - Number(o.tempsReelMin || 0)), 0);
+  const newLoadMin = setup + qty * unit;
+  const settings = await getSettings();
+  const [sh, sm] = settings.shiftStart.split(':').map(Number);
+  const [eh, em] = settings.shiftEnd.split(':').map(Number);
+  const shiftMinutes = eh * 60 + em - sh * 60 - sm;
+  const capacity = Math.min(Number(m.capaciteJourMin) || 480, shiftMinutes);
+  const workDays = settings.workDays;
+  if (!Array.isArray(workDays) || !workDays.length || capacity <= 0) return res.json({ ok: false, missing: ['Calendrier atelier valide'] });
+  // Jours calendaires fournisseur, puis charge et commande traitées en série ; approximation prudente.
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Algiers', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+  const cursor = new Date(today + 'T00:00:00Z');
+  if (b.matiereDispo === false) cursor.setUTCDate(cursor.getUTCDate() + supplierDays);
+  let remaining = currentLoadMin + newLoadMin, projectedEndDate = null;
+  for (let i = 0; i < 3660; i++) {
+    if (workDays.includes(cursor.getUTCDay())) remaining -= capacity;
+    if (remaining <= 0) { projectedEndDate = cursor.toISOString().slice(0, 10); break; }
+    cursor.setUTCDate(cursor.getUTCDate() + 1);
   }
-
-  const m = machineId
-    ? await queryOne('SELECT * FROM machines WHERE id = ?', [machineId])
-    : await queryOne('SELECT * FROM machines WHERE nom = ?', [machine]);
-
-  const capaciteMin = m?.capaciteJourMin || 480;
-  const activeOps = m
-    ? await queryAll(
-        `SELECT o.id, o.tempsPrevuMin, o.tempsReelMin
-         FROM operations o
-         JOIN pieces p ON p.id = o.pieceId
-         WHERE o.machineId = ? AND o.statut != 'Terminée' AND p.statut != 'Clôturé'`,
-        [m.id]
-      )
-    : [];
-
-  const currentLoadMin = activeOps.reduce((s, o) => s + Math.max(0, (o.tempsPrevuMin || 60) - (o.tempsReelMin || 0)), 0);
-  const setupMin = Math.max(0, Number(tempsReglageMin) || 0);
-  const newLoadMin = setupMin + (Number(quantite) || 1) * (Number(tempsParPieceMin) || 15);
-  const totalHours = ((currentLoadMin + newLoadMin) / 60).toFixed(1);
-
-  let verdict = '✅ Faisable sans retard';
-  if (m?.enPanne) {
-    verdict = `🔧 Attention : ${m.nom} est actuellement signalée en panne`;
-  } else if (!matiereDispo && Number(delaiFournisseurJours) > 2) {
-    verdict = `⚠️ Attention : ${delaiFournisseurJours}j d'attente matière fournisseur`;
-  }
-  if (currentLoadMin + newLoadMin > capaciteMin) {
-    verdict = `🔴 Surcharge sur ${m?.nom || machine} (${totalHours}h / ${(capaciteMin / 60).toFixed(1)}h) — Conseillé : autre machine ou délai ajusté`;
-  }
-
-  res.json({
-    ok: true,
-    missing,
-    machineId: m?.id || null,
-    machineNom: m?.nom || machine || 'Non définie',
-    currentLoadHours: (currentLoadMin / 60).toFixed(1),
-    newLoadHours: (newLoadMin / 60).toFixed(1),
-    setupMin,
-    newLoadMin,
-    totalHours,
-    verdict,
-    impactedCount: activeOps.length
-  });
+  const deadlineOk = !!projectedEndDate && projectedEndDate <= b.delai;
+  const warnings = [];
+  if (m.enPanne) warnings.push(`${m.nom} est signalée en panne : fin impossible à garantir avant réparation.`);
+  if (!deadlineOk) warnings.push('Le délai souhaité risque de ne pas être respecté.');
+  if (b.matiereDispo === false) warnings.push(`Matière attendue sous ${supplierDays} jour(s) calendaires.`);
+  res.json({ ok: true, missing: [], machineId: m.id, machineNom: m.nom,
+    currentLoadHours: (currentLoadMin / 60).toFixed(1), newLoadHours: (newLoadMin / 60).toFixed(1),
+    setupMin: setup, newLoadMin, totalHours: ((currentLoadMin + newLoadMin) / 60).toFixed(1),
+    projectedEndDate, deadlineOk, warnings, impactedCount: activeOps.length,
+    verdict: m.enPanne ? 'Estimation incertaine : machine en panne' : deadlineOk ? 'Délai possible selon cette estimation' : 'Délai probablement trop court' });
 });
 
 module.exports = router;

@@ -286,6 +286,8 @@ export default function DirectionView({ state, user, reload, activePanel = 'over
 
   const [sim, setSim] = useState({
     nom: '',
+    client: '',
+    urgence: 'Normal',
     quantite: '20',
     delai: new Date(Date.now() + 4 * 86400000).toISOString().slice(0, 10),
     machineId: '',
@@ -298,10 +300,10 @@ export default function DirectionView({ state, user, reload, activePanel = 'over
   const [prices, setPrices] = useState({});
 
   useEffect(() => {
-    if (!sim.machineId && activeMachines.length > 0) {
+    if (!activeMachines.some(m => m.id === sim.machineId) && activeMachines.length > 0) {
       setSim(prev => ({ ...prev, machineId: activeMachines[0].id }));
     }
-  }, [activeMachines.length]);
+  }, [sim.machineId, state.machines]);
 
   function showToast(text, type = 'ok') {
     setToast({ type, text });
@@ -382,39 +384,43 @@ export default function DirectionView({ state, user, reload, activePanel = 'over
     try {
       const payload = {
         ...sim,
-        quantite: Math.max(1, Number(sim.quantite) || 1),
-        tempsReglageMin: Math.max(0, Number(sim.tempsReglageMin) || 0),
-        tempsParPieceMin: Math.max(0, Number(sim.tempsParPieceMin) || 0),
-        delaiFournisseurJours: Math.max(0, Number(sim.delaiFournisseurJours) || 0)
+        quantite: sim.quantite,
+        tempsReglageMin: sim.tempsReglageMin,
+        tempsParPieceMin: sim.tempsParPieceMin,
+        delaiFournisseurJours: sim.delaiFournisseurJours
       };
       const res = await api('/api/planning/simulate', 'POST', payload);
-      setSimResult(res);
+      setSimResult({ ...res, input: JSON.stringify(sim) });
     } catch (e) {
       showToast(e.message, 'err');
     }
   }
 
   async function validateSimulation() {
+    if (!simResult?.ok || simResult.input !== JSON.stringify(sim)) return showToast('Relancez la simulation avant de créer l’OF.', 'err');
     if (!sim.nom.trim()) return showToast('Entrez le nom de la pièce.', 'err');
+    if (!sim.client.trim()) return showToast('Entrez le nom du client.', 'err');
+    if (!window.confirm(`Créer un OF pour ${sim.client.trim()} : ${sim.nom.trim()} (${sim.quantite} pièce(s)) ?`)) return;
     const q = Math.max(1, Number(sim.quantite) || 1);
     const reg = Math.max(0, Number(sim.tempsReglageMin) || 0);
     const unit = Math.max(0, Number(sim.tempsParPieceMin) || 0);
     try {
       const res = await api('/api/pieces', 'POST', {
         nom: sim.nom.trim(),
-        client: 'Commande Simulée',
+        client: sim.client.trim(),
         quantitePrevue: q,
         delai: sim.delai,
-        urgence: 'Urgent',
+        urgence: sim.urgence,
         machineId: sim.machineId,
         tempsReglageMin: reg,
         tempsUnitaireMin: unit,
-        tempsPrevuMin: simResult?.newLoadMin || (reg + q * (unit || 10)),
+        tempsPrevuMin: simResult.newLoadMin,
         matiereDispo: sim.matiereDispo,
-        chuteDispo: sim.matiereDispo
+        delaiFournisseurSimulation: sim.matiereDispo ? null : Number(sim.delaiFournisseurJours),
+        chuteDispo: false
       });
       setSimResult(null);
-      setSim(prev => ({ ...prev, nom: '', quantite: '20', matiereDispo: true, delaiFournisseurJours: '' }));
+      setSim(prev => ({ ...prev, nom: '', client: '', quantite: '20', matiereDispo: true, delaiFournisseurJours: '' }));
       showToast(`OF ${res.id} créé depuis le simulateur.`);
       reload();
     } catch (e) {
@@ -1205,6 +1211,14 @@ export default function DirectionView({ state, user, reload, activePanel = 'over
               <input placeholder="Ex: Bride DN80" value={sim.nom} onChange={e => setSim({ ...sim, nom: e.target.value })} className="w-full mt-1 p-2 rounded-[6px] bg-[#0B0F14] border border-[#1E2A38] text-white" />
             </div>
             <div>
+              <label className="text-[11px] text-slate-400">Client</label>
+              <input value={sim.client} onChange={e => setSim({ ...sim, client: e.target.value })} className="w-full mt-1 p-2 rounded-[6px] bg-[#0B0F14] border border-[#1E2A38] text-white" />
+            </div>
+            <div>
+              <label className="text-[11px] text-slate-400">Urgence</label>
+              <select value={sim.urgence} onChange={e => setSim({ ...sim, urgence: e.target.value })} className="w-full mt-1 p-2 rounded-[6px] bg-[#0B0F14] border border-[#1E2A38] text-white"><option>Normal</option><option>Urgent</option><option>Critique</option></select>
+            </div>
+            <div>
               <label className="text-[11px] text-slate-400">Quantité</label>
               <input type="number" min="1" placeholder="20" value={sim.quantite} onChange={e => setSim({ ...sim, quantite: e.target.value })} className="w-full mt-1 p-2 rounded-[6px] bg-[#0B0F14] border border-[#1E2A38] font-mono-num text-white" />
             </div>
@@ -1236,13 +1250,16 @@ export default function DirectionView({ state, user, reload, activePanel = 'over
           </div>
           <div className="flex gap-2">
             <button onClick={runSimulation} className="px-4 py-2 rounded-[6px] bg-[#22D3EE] text-[#0B0F14] text-xs font-semibold cursor-pointer">Simuler l'impact</button>
-            {simResult && <button onClick={validateSimulation} className="px-4 py-2 rounded-[6px] bg-emerald-600 text-white text-xs font-medium cursor-pointer">Valider & Créer OF</button>}
+            {simResult?.ok && simResult.input === JSON.stringify(sim) && <button onClick={validateSimulation} className="px-4 py-2 rounded-[6px] bg-emerald-600 text-white text-xs font-medium cursor-pointer">Valider & Créer OF</button>}
           </div>
-          {simResult && (
+          {simResult && simResult.input === JSON.stringify(sim) && (
             <div className="bg-[#0B0F14] border border-[#1E2A38] rounded-[6px] p-3 text-xs space-y-1">
               {simResult.missing.length > 0 && <div className="text-amber-400">Infos manquantes : {simResult.missing.join(' | ')}</div>}
-              <div>Charge {simResult.machineNom} : {simResult.currentLoadHours}h + {simResult.newLoadHours}h (dont {simResult.setupMin}m réglage) = <strong className="font-mono-num">{simResult.totalHours}h</strong></div>
+              {simResult.ok && <><div>Charge {simResult.machineNom} : {simResult.currentLoadHours}h + {simResult.newLoadHours}h (dont {simResult.setupMin}m réglage) = <strong className="font-mono-num">{simResult.totalHours}h</strong></div>
               <div className="font-semibold text-[#22D3EE]">{simResult.verdict}</div>
+              <div>Fin estimée : {simResult.projectedEndDate || 'non déterminée'}</div>
+              {simResult.warnings.map(w => <div key={w} className="text-amber-400">⚠ {w}</div>)}
+              <div className="text-slate-400">Estimation indicative : journée complète supposée, sans prise en compte des congés, opérateurs ni de l’ordre réel du planning. Le délai fournisseur est une hypothèse, pas une date d’achat automatique.</div></>}
             </div>
           )}
         </div>
