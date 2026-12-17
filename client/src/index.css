@@ -94,3 +94,9 @@ html.ios-standalone .app-header { top: env(safe-area-inset-top, 0px); }
 html.ios-standalone .app-mobile-nav { padding-bottom: max(0.375rem, env(safe-area-inset-bottom, 0px)); }
 html.ios-standalone .app-main-column { padding-bottom: calc(4rem + env(safe-area-inset-bottom, 0px)); }
 @media (min-width: 768px) { html.ios-standalone .app-main-column { padding-bottom: 0; } }
+
+/* Sur téléphone, éviter le zoom automatique lors de la saisie, sans désactiver le zoom manuel. */
+@media (max-width: 768px) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]),
+  textarea, select, [contenteditable="true"] { font-size: 16px !important; }
+}

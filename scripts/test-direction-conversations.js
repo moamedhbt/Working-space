@@ -13,10 +13,12 @@ const { createTestDb, dropTestDb, envFor } = require('./test-db-pg');
   try {
     testDb = await createTestDb('atelier_dirconv');
     // Faux fournisseur IA compatible OpenAI
+    let lastRequest;
     fake = http.createServer((req, res) => {
       let body = '';
       req.on('data', c => body += c);
       req.on('end', () => {
+        lastRequest=JSON.parse(body);
         res.writeHead(200, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ answer: 'Réponse de test.', action: 'none' }) }, finish_reason: 'stop' }] }));
       });
@@ -94,6 +96,13 @@ const { createTestDb, dropTestDb, envFor } = require('./test-db-pg');
     r=await update(`/api/direction/conversations/${convId}`,'PATCH',{title:'Planning semaine'},chef);assert.equal(r.status,403);
     r=await update(`/api/direction/conversations/${convId}`,'PATCH',{title:'Planning semaine'},dir);assert.equal(r.status,200);
     const renamed=(await (await get('/api/direction/conversations',dir)).json()).chats;assert.equal(renamed[0].title,'Planning semaine');
+    r=await fetch(base+'/api/direction/assistant',{method:'POST',headers:{Authorization:`Bearer ${dir}`,'Content-Type':'application/json'},body:JSON.stringify({question:'Et celui-là ?',conversationId:convId,history:[{role:'user',text:'Parle-moi du tour CNC'}, {role:'assistant',text:'Le tour CNC est disponible.'}]})});assert.equal(r.status,200);
+    assert.deepStrictEqual(lastRequest.messages.map(m=>m.role),['system','user','assistant','user']);
+    assert.equal(lastRequest.messages[1].content,'Parle-moi du tour CNC');
+    assert.equal(lastRequest.messages[2].content,'Le tour CNC est disponible.');
+    assert(lastRequest.messages[3].content.includes('Et celui-là ?'));
+    assert(!lastRequest.messages[0].content.includes('Parle-moi du tour CNC'));
+
     assert.equal((await update(`/api/direction/conversations/${convId}`,'PATCH',{title:' '},dir)).status,400);
     assert.equal((await update(`/api/direction/conversations/${convId}`,'DELETE',null,chef)).status,403);
     assert.equal((await update(`/api/direction/conversations/${convId}`,'DELETE',null,dir)).status,200);

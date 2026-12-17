@@ -30,11 +30,12 @@ export default function DirectionAssistant({state,reload,onOpenPiece,onOpenPlann
   const prior=retry&&messages.at(-1)?.role==='user'&&messages.at(-1)?.text===text?messages.slice(0,-1):messages;
   const history=prior.map(({role,text})=>({role,text}));
   if(!retry){setMessages(p=>[...p,{role:'user',text}]);}
+  setQuestion('');
   setError('');setFailedQuestion('');setBusy(true);
   try{const r=await api('/api/direction/assistant','POST',{question:text,history,conversationId:chatId});
-   setQuestion('');if(r.conversationSaved===false)setError('Réponse reçue, mais historique non enregistré.');
+   if(r.conversationSaved===false)setError('Réponse reçue, mais historique non enregistré.');
    setMessages(p=>[...p,{role:'assistant',text:r.answer,limited:r.limited,sourceDetails:r.sourceDetails,toolCoverage:r.toolCoverage,generatedAt:r.generatedAt,model:r.model,provider:r.provider,proposal:r.proposal,approval:r.approval,instruction:r.instruction,purchase:r.purchase,ofPriority:r.ofPriority,actionError:r.actionError,pieceIds:r.pieceIds||[],machineIds:r.machineIds||[]}]);
-  }catch(e){setError(e.message);setFailedQuestion(text)}finally{setBusy(false)}
+  }catch(e){setQuestion(text);setError(e.message);setFailedQuestion(text)}finally{setBusy(false)}
  }
  function send(e){e.preventDefault();sendText(question,failedQuestion===question.trim())}
  async function copyAnswer(text,i){try{await navigator.clipboard.writeText(text);setCopied(i);setTimeout(()=>setCopied(-1),2500)}catch{setError('Copie impossible. Sélectionnez le texte pour le copier.')}}

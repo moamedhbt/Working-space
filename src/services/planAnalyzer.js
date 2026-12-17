@@ -337,13 +337,32 @@ function usageMetaFor(cfg) {
   return { providerId, label, provider: cfg.resolvedProvider || '' };
 }
 
-async function callConfiguredAiRaw({ promptText, buffer = null, mimeType = 'image/jpeg', images = [], overrideConfig = null, expectJson = true, deepThinking = false, imageDetail = 'auto', maxTokens = 8192 }) {
+async function callConfiguredAiRaw({ promptText, buffer = null, mimeType = 'image/jpeg', images = [], overrideConfig = null, expectJson = true, deepThinking = false, imageDetail = 'auto', maxTokens = 8192, chatTurns = null, currentMessage = '' }) {
   const cfg = await resolveRuntimeAiConfig(overrideConfig);
   const provider = cfg.resolvedProvider;
   if (!provider || provider === 'offline') return null;
   if (!cfg.apiKey && provider !== 'custom') return null;
 
   const model = cfg.model || defaultModelForProvider(provider);
+  // Le chat Direction transmet les échanges comme de vrais tours de conversation.
+  // Les autres fonctions IA conservent exactement leur ancien format.
+  const conversational = Array.isArray(chatTurns);
+  const cleanTurns = [];
+  if (conversational) {
+    for (const t of chatTurns) {
+      if (!t || !['user','assistant'].includes(t.role) || typeof t.text !== 'string' || !t.text.trim()) continue;
+      if (!cleanTurns.length && t.role === 'assistant') continue;
+      const last=cleanTurns[cleanTurns.length-1], text=t.text.trim();
+      if (last?.role === t.role) last.text += '\n\n' + text;
+      else cleanTurns.push({role:t.role,text});
+    }
+  }
+  const assembledTurns=cleanTurns.map(t=>({...t}));
+  if (conversational) {
+    const last=assembledTurns.at(-1);
+    if(last?.role==='user') last.text += '\n\n' + currentMessage;
+    else assembledTurns.push({role:'user',text:currentMessage});
+  }
 
   // Normalize all vision attachments into [{ mimeType, base64 }]
   const mediaList = [];
@@ -377,7 +396,7 @@ async function callConfiguredAiRaw({ promptText, buffer = null, mimeType = 'imag
       const res = await trackedFetch(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ contents: [{ parts }], generationConfig })
+        body: JSON.stringify(conversational ? { systemInstruction:{parts:[{text:promptText}]}, contents:assembledTurns.map(t=>({role:t.role==='assistant'?'model':'user',parts:[{text:t.text}]})), generationConfig } : { contents: [{ parts }], generationConfig })
       },provider,usageMetaFor(cfg));
       const json = await res.json().catch(() => ({}));
       return { ok: res.ok, status: res.status, json, model: cleanMdl };
@@ -446,7 +465,7 @@ async function callConfiguredAiRaw({ promptText, buffer = null, mimeType = 'imag
       const body = {
         model,
         max_tokens: useThinking ? 12000 : 8192,
-        messages: [{ role: 'user', content }]
+        ...(conversational ? { system: promptText, messages: assembledTurns.map(t=>({role:t.role,content:t.text})) } : { messages: [{ role: 'user', content }] })
       };
       if (useThinking) body.thinking = { type: 'enabled', budget_tokens: 2048 };
       const res = await trackedFetch('https://api.anthropic.com/v1/messages', {
@@ -514,7 +533,7 @@ async function callConfiguredAiRaw({ promptText, buffer = null, mimeType = 'imag
     const payload = {
       model,
       max_tokens: Math.max(4096, Number(tokensCap) || 8192),
-      messages: [{ role: 'user', content: contentParts }]
+      messages: conversational ? [{role:'system',content:promptText}, ...assembledTurns.map(t=>({role:t.role,content:t.text}))] : [{ role: 'user', content: contentParts }]
     };
     if (expectJson && (provider === 'openai' || isQwenProvider)) {
       payload.response_format = { type: 'json_object' };
