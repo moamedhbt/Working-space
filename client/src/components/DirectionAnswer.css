@@ -1,0 +1,11 @@
+.direction-answer { white-space: normal; overflow-wrap: anywhere; line-height: 1.55; }
+.direction-answer p { margin: .5em 0; white-space: pre-wrap; }
+.direction-answer p:first-child { margin-top: 0; }
+.direction-answer p:last-child { margin-bottom: 0; }
+.direction-answer ul,.direction-answer ol { margin: .5em 0; padding-left: 1.4em; }
+.direction-answer ul { list-style: disc; }.direction-answer ol { list-style: decimal; }
+.direction-answer h1,.direction-answer h2,.direction-answer h3 { font-weight: 700; margin: .7em 0 .3em; }
+.direction-answer a { color: #8fe8f5; text-decoration: underline; }
+.direction-answer table { display: block; max-width: 100%; overflow-x: auto; border-collapse: collapse; margin: .5em 0; }
+.direction-answer th,.direction-answer td { padding: .35em .5em; border: 1px solid #527181; text-align: left; }
+.direction-answer code { overflow-wrap: anywhere; background: #0b1b25; padding: .1em .25em; border-radius: 3px; }

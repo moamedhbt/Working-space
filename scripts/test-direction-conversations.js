@@ -69,6 +69,9 @@ const { createTestDb, dropTestDb, envFor } = require('./test-db-pg');
     assert.equal(r.status, 200);
     const answer = await r.json();
     assert.equal(answer.conversationSaved, true);
+    assert.equal(answer.sourceDetails.machines, 5);
+    assert.equal(typeof answer.sourceDetails.ofsActifs, 'number');
+    assert(Array.isArray(answer.sourceDetails.limitations));
 
     // 5. La conversation est relue avec les 2 messages (question + réponse) et le texte seul
     const chats = (await (await get('/api/direction/conversations', dir)).json()).chats;
