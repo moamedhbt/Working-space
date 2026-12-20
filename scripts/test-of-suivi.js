@@ -1,0 +1,20 @@
+'use strict';
+const assert=require('assert');
+const {createTestDb,dropTestDb,envFor}=require('./test-db-pg');
+(async()=>{let db,pg;try{
+ db=await createTestDb('atelier_suivi');Object.assign(process.env,envFor(db.url));
+ const database=require('../src/db/database');pg=require('../src/db/pgcore');await database.initDB();
+ const {saveOfSuivi,loadOfSuivi}=require('../src/db/ofSuivi');
+ await pg.runSql("INSERT INTO pieces (id,nom,quantiteprevue) VALUES (?,?,?)",['test','Palier',1300]);
+ const first={usinees:200,finies:null,livrees:null,etape:'Attente sous-traitance',operateurs:'Moussa matin ; Nadjib soir',delaiEstime:'À confirmer'};
+ const x=await saveOfSuivi('test','u1',first,0);assert.equal(x.resteAFinir,null);assert.equal(x.resteALivrer,null);
+ let row=await loadOfSuivi('test');assert.equal(Number(row.quantiteusinee),200);assert.strictEqual(row.quantitefinie,null);
+ await assert.rejects(()=>saveOfSuivi('test','u1',{...first,finies:100,livrees:101},x.version),/dépassent/);
+ await assert.rejects(()=>saveOfSuivi('test','u1',{...first,finies:1400},x.version),/dépasse/);
+ await assert.rejects(()=>saveOfSuivi('test','u1',first,0),/changé/);
+ const results=await Promise.allSettled([saveOfSuivi('test','u1',{...first,finies:100},x.version),saveOfSuivi('test','u1',{...first,finies:200},x.version)]);
+ assert.equal(results.filter(x=>x.status==='fulfilled').length,1);assert.equal(results.filter(x=>x.status==='rejected').length,1);
+ row=await loadOfSuivi('test');assert([100,200].includes(Number(row.quantitefinie)));assert.strictEqual(row.quantitelivree,null);
+ await pg.runSql('DELETE FROM pieces WHERE id=?',['test']);assert.strictEqual(await loadOfSuivi('test'),null);
+ console.log('Suivi déclaré : quantités inconnues, limites, concurrence et suppression OK');
+}finally{if(pg)await pg.closePool();if(db)await dropTestDb(db.name)}})().catch(e=>{console.error(e);process.exitCode=1});
