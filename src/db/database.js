@@ -467,6 +467,7 @@ async function restoreDBFromBuffer(buffer) {
     throw new Error('Sauvegarde de sécurité impossible : restauration annulée.');
   }
   await transaction(async () => {
+    await runSql('DELETE FROM ai_suivi_previews');
     for (const table of [...RESTORE_ORDER].reverse()) {
       await runSql(`DELETE FROM ${table}`);
     }
@@ -605,6 +606,9 @@ async function getEnrichedPieces(whereClause = '', params = []) {
      ORDER BY o.ordre ASC, o.rowid ASC`
   );
 
+  const suiviRows = await queryAll('SELECT * FROM of_suivi_declare');
+  const suiviByPiece = new Map(suiviRows.map(row => [row.pieceId, row]));
+
   const allBeFiles = await queryAll(
     `SELECT f.*, u.nom AS uploaderNom
      FROM be_files f
@@ -708,6 +712,7 @@ async function getEnrichedPieces(whereClause = '', params = []) {
 
     return {
       ...p,
+      suiviDeclare: (()=>{const r=suiviByPiece.get(p.id);return r?{usinees:r.quantiteusinee,finies:r.quantitefinie,livrees:r.quantitelivree,etape:r.etape,operateurs:r.indicationsoperateurs,delaiEstime:r.delaiestime,misAJour:r.updatedAtMs}:null})(),
       cadSpec,
       ficheTechnique,
       beChat: Array.isArray(beChat) ? beChat : [],

@@ -1,3 +1,4 @@
+import SuiviResume from './SuiviResume';
 import React, { useState } from 'react';
 import {
   Bot, CheckCircle, Cpu, Plus, AlertTriangle, ChevronDown, ChevronUp,
@@ -351,6 +352,7 @@ export default function ChefView({ state, user, reload, search = '' }) {
                     {p.quantiteRebut > 0 && <span className="text-red-400 font-mono-num">{p.quantiteRebut} rebut(s)</span>}
                   </div>
                   <div className="mt-1.5"><OfStepper piece={p} compact /></div>
+                  <SuiviResume piece={p} />
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
                   <span className={`px-2 py-0.5 rounded-[4px] border text-[11px] whitespace-nowrap ${
