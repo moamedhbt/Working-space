@@ -1299,7 +1299,7 @@ export default function DirectionView({ state, user, reload, activePanel = 'over
                 <SuiviResume piece={p} />
                 <div className="text-slate-400 flex flex-wrap gap-x-4 gap-y-1">
                   <span>Plan : {p.be.nomFichier || '—'} · Programme : {p.be.programme || '—'} · Dessin 3D : {p.be.dessin3d || '—'}</span>
-                  <span className="font-mono-num text-slate-300">Qté: {p.quantiteRealisee}/{p.quantitePrevue}{p.quantiteRebut > 0 ? ` (${p.quantiteRebut} rebuts)` : ''}</span>
+                  <span className="font-mono-num text-slate-300">Qté enregistrée sur les étapes : {p.quantiteRealisee}/{p.quantitePrevue}{p.quantiteRebut > 0 ? ` (${p.quantiteRebut} rebuts)` : ''}</span>
                   <span className="font-mono-num text-slate-300">Temps: {p.tempsReelMin}/{p.tempsPrevuMin}m (régl. {p.totalReglageMin || 0}m)</span>
                 </div>
 

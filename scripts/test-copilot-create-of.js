@@ -111,8 +111,11 @@ const { remapRow } = require('../src/db/pgcore');
       assert.equal(Number((await sql.query('SELECT COUNT(*) AS c FROM pieces')).rows[0].c), before, 'toujours rien créé');
 
       // 3) Confirmation humaine → l'OF est créé avec ses 3 étapes et les bonnes machines
-      const conf = await req('/api/direction/confirm-new-of', 'POST', payload, d);
+      await sql.query("DELETE FROM sequences WHERE \"key\" LIKE 'OF-%'");
+      const [conf,concurrent] = await Promise.all([req('/api/direction/confirm-new-of','POST',payload,d),req('/api/direction/confirm-new-of','POST',payload,d)]);
       assert.equal(conf.status, 200, JSON.stringify(conf.data));
+      assert.equal(concurrent.status, 200, JSON.stringify(concurrent.data));
+      assert.equal(conf.data.id,concurrent.data.id,'double-clic simultané : un seul OF');
       assert(conf.data.id && /^OF-/.test(conf.data.id), 'identifiant OF attribué');
       const piece = (await sql.query('SELECT * FROM pieces WHERE id=$1', [conf.data.id])).rows[0];
       assert(piece && piece.nom === 'Bague polyamide Ø40' && Number(piece.quantiteprevue) === 5 && piece.urgence === 'Urgent');

@@ -324,6 +324,8 @@ async function getNextOfId() {
   const year = new Date().getFullYear();
   const key = `OF-${year}`;
   return transaction(async () => {
+    // Verrouille aussi le premier numéro, avant que la ligne de séquence existe.
+    await runSql('SELECT pg_advisory_xact_lock(hashtext(?))', [key]);
     const row = await queryOne('SELECT lastvalue FROM sequences WHERE "key" = ? FOR UPDATE', [key]);
     let next = 1;
     if (row) {
@@ -412,7 +414,7 @@ async function logPieceEvent(pieceId, user, eventType, title, details = '') {
 
 // ---------- Sauvegarde logique (JSON) — remplace la copie du fichier SQLite ----------
 const BACKUP_TABLES = [
-  'users', 'machines', 'atelier_settings', 'sequences', 'pieces', 'of_suivi_declare', 'operations', 'be_files',
+  'users', 'machines', 'atelier_settings', 'sequences', 'pieces', 'of_suivi_declare', 'ai_new_of_requests', 'operations', 'be_files',
   'pannes', 'maintenance_logs', 'piece_events', 'operation_stops', 'audit_logs',
   'planning_drafts', 'planning_published_segments', 'material_estimates', 'planning_unavailability',
   'trs_records', 'trs_record_batches', 'ai_daily_usage', 'ai_provider_usage', 'ai_user_limits',
@@ -420,7 +422,7 @@ const BACKUP_TABLES = [
   'tv_pairing_codes', 'tv_sessions'
 ];
 const RESTORE_ORDER = [
-  'users', 'machines', 'atelier_settings', 'sequences', 'pieces', 'of_suivi_declare', 'operations', 'be_files',
+  'users', 'machines', 'atelier_settings', 'sequences', 'pieces', 'of_suivi_declare', 'ai_new_of_requests', 'operations', 'be_files',
   'pannes', 'maintenance_logs', 'piece_events', 'operation_stops', 'audit_logs',
   'planning_drafts', 'planning_published_segments', 'material_estimates', 'planning_unavailability',
   'trs_records', 'trs_record_batches', 'ai_daily_usage', 'ai_provider_usage', 'ai_user_limits',
@@ -498,7 +500,8 @@ async function syncPieceFromOperations(pieceId) {
 
   let totalPrevu = 0;
   for (const o of ops) {
-    let planned = o.tempsPrevuMin || 60;
+    // Une sous-traitance sans durée renseignée est inconnue, pas 60 minutes fabriquées.
+    let planned = o.estSousTraitance ? (Number(o.tempsPrevuMin) || 0) : (o.tempsPrevuMin || 60);
     // Quantité réellement attendue à cette étape : la quantité de l'OF, sauf si un rebut
     // à l'étape précédente l'a réduite (quantiteAttendue > 0).
     const qtyForOp = Number(o.quantiteAttendue) > 0 ? Number(o.quantiteAttendue) : piece.quantitePrevue;

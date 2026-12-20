@@ -39,6 +39,7 @@ const { createTestDb, dropTestDb, envFor } = require('./test-db-pg');
     assert.equal(created.status, 201);
     const pid = (await created.json()).id;
     await sql.query('INSERT INTO of_suivi_declare (pieceid,quantiteusinee,quantitefinie,quantitelivree,updatedatms,updatedbyid) VALUES ($1,2,1,NULL,$2,$3)',[pid,Date.now(),'u1']);
+    await sql.query('INSERT INTO ai_new_of_requests (requestkey,userid,pieceid,createdat) VALUES ($1,$2,$3,$4)',['restore-check-1234','u1',pid,Date.now()]);
     const up = await fetch(base + '/api/upload', { method: 'POST', headers: H, body: JSON.stringify({ pieceId: pid, filename: 'plan_test.txt', base64: Buffer.from('contenu du plan').toString('base64') }) });
     assert.equal(up.status, 200);
     const fileUrl = (await up.json()).url;
@@ -72,6 +73,7 @@ const { createTestDb, dropTestDb, envFor } = require('./test-db-pg');
     assert.ok(st.pieces.some(p => p.id === pid), 'la pièce restaurée est présente');
     const suivi = (await sql.query('SELECT * FROM of_suivi_declare WHERE pieceid=$1',[pid])).rows[0];
     assert(suivi && Number(suivi.quantiteusinee)===2 && Number(suivi.quantitefinie)===1 && suivi.quantitelivree===null, 'suivi restauré avec quantités inconnues');
+    const dedupe = (await sql.query('SELECT * FROM ai_new_of_requests WHERE requestkey=$1',['restore-check-1234'])).rows[0];assert(dedupe && dedupe.pieceid===pid, 'clé anti-doublon restaurée');
     assert.equal((await fetch(base + fileUrl, { headers: { Authorization: `Bearer ${dir}` } })).status, 200);
 
     // 6. Un compte non-directeur ne peut pas restaurer

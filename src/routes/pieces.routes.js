@@ -381,7 +381,7 @@ async function createPieceFromInput(req, b, options = {}) {
   const requestedMachine = await resolveMachineId(b.machineId, b.machine);
   const matchingMachine = requestedMachine && (!requestedType || await queryOne('SELECT id FROM machines WHERE id=? AND type=? AND actif=1',[requestedMachine,requestedType]));
   if (b.estRepriseEnCours && requestedType && !matchingMachine) return { error: 'Pour une reprise, choisissez la machine réelle du type indiqué.', status: 400 };
-  const machineId = (matchingMachine ? requestedMachine : null) || defaultMach?.id || null;
+  const machineId = (matchingMachine ? requestedMachine : null) || (options.assistantSafe ? null : (defaultMach?.id || null));
   const operateurId = await resolveOperateurId(b.operateurId, b.operateur) || (options.assistantSafe ? null : (defaultOp?.id || null));
   const quantitePrevue = Math.max(1, parseInt(b.quantitePrevue || 10, 10) || 10);
   const tempsReglageMin = Math.max(0, parseInt(b.tempsReglageMin ?? 15, 10) || 0);
@@ -417,7 +417,12 @@ async function createPieceFromInput(req, b, options = {}) {
   const maxOrder = (await queryOne('SELECT COALESCE(MAX(ordrePlanning), 0) AS m FROM pieces')).m;
   const nowStr = new Date().toLocaleString('fr-FR');
 
+  let duplicateId = null;
   await transaction(async () => {
+    if(options.aiRequestKey){
+      const claimed=await queryOne('INSERT INTO ai_new_of_requests (requestkey,userid,pieceid,createdat) VALUES (?,?,?,?) ON CONFLICT (requestkey) DO NOTHING RETURNING requestkey',[options.aiRequestKey,req.user.id,id,Date.now()]);
+      if(!claimed){const previous=await queryOne('SELECT userid,pieceid FROM ai_new_of_requests WHERE requestkey=?',[options.aiRequestKey]);if(!previous||previous.userId!==req.user.id)throw Object.assign(new Error('Confirmation indisponible.'),{status:403});if(!previous.pieceId)throw Object.assign(new Error('État de confirmation incertain : vérifiez les commandes avant de réessayer.'),{status:409});duplicateId=previous.pieceId;return;}
+    }
     await runSql(
       `INSERT INTO pieces (
         id, nom, client, quantitePrevue, quantiteRealisee, delai, urgence, statut,
@@ -466,18 +471,19 @@ async function createPieceFromInput(req, b, options = {}) {
 
     for (let idx = 0; idx < opsInput.length; idx++) {
       const op = opsInput[idx];
-      const opMachId = await resolveMachineId(op.machineId, op.machine) || machineId;
-      const opUserId = await resolveOperateurId(op.operateurId, op.operateur) || operateurId;
+      const isExternal = options.assistantSafe && op.estSousTraitance === true;
+      const opMachId = isExternal ? null : (await resolveMachineId(op.machineId, op.machine) || machineId);
+      const opUserId = isExternal ? null : (await resolveOperateurId(op.operateurId, op.operateur) || operateurId);
       const reg = Math.max(0, parseInt(op.tempsReglageMin ?? tempsReglageMin, 10) || 0);
       const unit = Math.max(0, Number(op.tempsUnitaireMin ?? tempsUnitaireMin) || 0);
-      const planned = computeOpPlannedMin(reg, unit, quantitePrevue, op.tempsPrevuMin || tempsPrevuMin);
+      const planned = isExternal ? 0 : computeOpPlannedMin(reg, unit, quantitePrevue, op.tempsPrevuMin || tempsPrevuMin);
       const isFirst = idx === 0;
       await runSql(
         `INSERT INTO operations (
           id, pieceId, ordre, libelle, machineId, operateurId, machineTypeRequis,
           tempsReglageMin, tempsUnitaireMin, tempsPrevuMin, tempsReelMin,
-          startedAt, statut, quantiteBonne
-        ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+          startedAt, statut, quantiteBonne, estSousTraitance
+        ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
         [
           `op_${id}_${(idx + 1) * 10}_${Math.floor(Math.random() * 1000)}`,
           id,
@@ -492,9 +498,19 @@ async function createPieceFromInput(req, b, options = {}) {
           isFirst ? tDeja : 0,
           isFirst && opInitialStatut === 'En cours' ? Date.now() : 0,
           isFirst ? opInitialStatut : 'En attente',
-          isFirst ? qDeja : 0
+          isFirst ? qDeja : 0,
+          isExternal ? 1 : 0
         ]
       );
+    }
+
+    if (options.assistantSafe && options.initialSuivi) {
+      const d=options.initialSuivi;
+      const checked=require('../services/intakeQuantities').validateIntakeQuantities({total:quantitePrevue,usinees:d.usinees,finies:d.finies,livrees:d.livrees});
+      if(checked.error)throw Object.assign(new Error(checked.error),{status:400});
+      const q=checked.values;
+      await runSql('INSERT INTO of_suivi_declare (pieceid,quantiteusinee,quantitefinie,quantitelivree,etape,indicationsoperateurs,delaiestime,updatedatms,updatedbyid) VALUES (?,?,?,?,?,?,?,?,?)',
+        [id,q.usinees,q.finies,q.livrees,String(d.etape||'').slice(0,500),String(d.operateurs||'').slice(0,500),String(d.delaiEstime||'').slice(0,160),Date.now(),req.user.id]);
     }
 
     // Save optional client drawing (photo or PDF) in /uploads/<OF-ID>/client/
@@ -516,6 +532,8 @@ async function createPieceFromInput(req, b, options = {}) {
 
     await syncPieceFromOperations(id);
   });
+
+  if (duplicateId) return {ok:true,id:duplicateId,already:true};
 
   await logAudit(req.user, estReprise ? 'REPRISE OF EN COURS' : 'OF CRÉÉ', `${id} — ${String(b.nom).trim()} (${quantitePrevue} pcs)${validationDirection === 0 ? ' [en attente validation Direction]' : ''}`);
   await logPieceEvent(
