@@ -1,0 +1,11 @@
+const assert=require('assert');
+const {validateIntakeQuantities:v}=require('../src/services/intakeQuantities');
+let r=v({total:1300,usinees:200});
+assert.deepStrictEqual(r.values,{total:1300,usinees:200,finies:null,livrees:null});
+assert.equal(r.resteAFinir,null); assert.equal(r.resteALivrer,null);
+r=v({total:1000,finies:600});assert.equal(r.resteAFinir,400);assert.equal(r.resteALivrer,null);
+r=v({total:1000,finies:600,livrees:300});assert.equal(r.finiesNonLivrees,300);assert.equal(r.resteALivrer,700);
+assert(v({total:180,finies:181}).error);assert(v({total:180,finies:170,livrees:171}).error);
+for (const n of [-1,1.2,'170',Infinity,NaN]) assert(v({total:180,finies:n}).error);
+assert.equal(v({total:180,finies:0,livrees:0}).resteAFinir,180);
+console.log('Contrôles de quantités : OK');

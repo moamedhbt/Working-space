@@ -66,6 +66,16 @@ const { remapRow } = require('../src/db/pgcore');
 
       const before = Number((await sql.query('SELECT COUNT(*) AS c FROM pieces')).rows[0].c);
 
+      // Une quantité inconnue n'est jamais remplacée par une pièce inventée.
+      const initialMock = mockAnswer;
+      mockAnswer = { answer: 'Préparation', action: 'create_of', nom: 'Palier', quantite: null };
+      const missingQty = await req('/api/planning/copilot', 'POST', { question: 'Créer un palier' }, d);
+      assert.equal(missingQty.status, 200);
+      assert(!missingQty.data.newOf, 'pas de quantité fictive');
+      assert(/quantité totale/i.test(missingQty.data.answer));
+      assert.equal(Number((await sql.query('SELECT COUNT(*) AS c FROM pieces')).rows[0].c), before);
+      mockAnswer = initialMock;
+
       // 1) Le copilote propose : APERÇU seulement, AUCUNE création
       const r1 = await req('/api/planning/copilot', 'POST', { question: 'un client veut une bague en polyamide, 5 pièces, tour puis fraiseuse puis contrôle' }, d);
       assert.equal(r1.status, 200, JSON.stringify(r1.data));
