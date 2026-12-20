@@ -38,6 +38,7 @@ const { createTestDb, dropTestDb, envFor } = require('./test-db-pg');
     const created = await fetch(base + '/api/pieces', { method: 'POST', headers: H, body: JSON.stringify({ nom: 'Pièce à sauvegarder', chuteDispo: true, machineId: 'm1', operateurId: 'u4' }) });
     assert.equal(created.status, 201);
     const pid = (await created.json()).id;
+    await sql.query('INSERT INTO of_suivi_declare (pieceid,quantiteusinee,quantitefinie,quantitelivree,updatedatms,updatedbyid) VALUES ($1,2,1,NULL,$2,$3)',[pid,Date.now(),'u1']);
     const up = await fetch(base + '/api/upload', { method: 'POST', headers: H, body: JSON.stringify({ pieceId: pid, filename: 'plan_test.txt', base64: Buffer.from('contenu du plan').toString('base64') }) });
     assert.equal(up.status, 200);
     const fileUrl = (await up.json()).url;
@@ -69,6 +70,8 @@ const { createTestDb, dropTestDb, envFor } = require('./test-db-pg');
     // 5. Tout est revenu : la pièce existe, le fichier est là et son contenu est intact
     const st = await (await fetch(base + '/api/state', { headers: { Authorization: `Bearer ${dir}` } })).json();
     assert.ok(st.pieces.some(p => p.id === pid), 'la pièce restaurée est présente');
+    const suivi = (await sql.query('SELECT * FROM of_suivi_declare WHERE pieceid=$1',[pid])).rows[0];
+    assert(suivi && Number(suivi.quantiteusinee)===2 && Number(suivi.quantitefinie)===1 && suivi.quantitelivree===null, 'suivi restauré avec quantités inconnues');
     assert.equal((await fetch(base + fileUrl, { headers: { Authorization: `Bearer ${dir}` } })).status, 200);
 
     // 6. Un compte non-directeur ne peut pas restaurer

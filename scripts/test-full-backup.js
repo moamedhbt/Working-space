@@ -60,6 +60,8 @@ async function login(username) {
     const created = await fetch(base + '/api/pieces', { method: 'POST', headers: h, body: JSON.stringify({ nom: 'Sauvegarde essai', chuteDispo: true, machineId: 'm1', operateurId: 'u4' }) });
     assert.equal(created.status, 201);
     const id = (await created.json()).id;
+    await sql.query('INSERT INTO of_suivi_declare (pieceid, quantiteusinee, quantitefinie, quantitelivree, indicationsoperateurs, updatedatms, updatedbyid) VALUES ($1, $2, NULL, NULL, $3, $4, $5)', [id, 2, 'Moussa matin ; Nadjib soir', Date.now(), 'u1']);
+    await assert.rejects(() => sql.query('UPDATE of_suivi_declare SET quantitefinie=1, quantitelivree=2 WHERE pieceid=$1', [id]));
 
     // Un fichier téléversé factice dans uploads (stockage disque inchangé en PostgreSQL)
     const dir = path.join(data, 'uploads', id, 'client');
@@ -83,6 +85,11 @@ async function login(username) {
     const dbJson = JSON.parse(await zip.file('database.json').async('string'));
     assert.equal(dbJson.format, 'atelier-pg-backup');
     assert.ok(dbJson.tables.pieces.some(p => p.id === id && p.nom === 'Sauvegarde essai'));
+    const suivi = dbJson.tables.of_suivi_declare.find(p => p.pieceId === id);
+    assert(suivi, 'suivi inclus dans la sauvegarde');
+    assert.equal(Number(suivi.quantiteusinee), 2);
+    assert.strictEqual(suivi.quantitefinie, null);
+    assert.strictEqual(suivi.quantitelivree, null);
     assert.ok(!fs.existsSync(path.join(data, 'atelier.db')));
 
     const archivePath = path.join(tmp, 'test.zip');

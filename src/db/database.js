@@ -412,7 +412,7 @@ async function logPieceEvent(pieceId, user, eventType, title, details = '') {
 
 // ---------- Sauvegarde logique (JSON) — remplace la copie du fichier SQLite ----------
 const BACKUP_TABLES = [
-  'users', 'machines', 'atelier_settings', 'sequences', 'pieces', 'operations', 'be_files',
+  'users', 'machines', 'atelier_settings', 'sequences', 'pieces', 'of_suivi_declare', 'operations', 'be_files',
   'pannes', 'maintenance_logs', 'piece_events', 'operation_stops', 'audit_logs',
   'planning_drafts', 'planning_published_segments', 'material_estimates', 'planning_unavailability',
   'trs_records', 'trs_record_batches', 'ai_daily_usage', 'ai_provider_usage', 'ai_user_limits',
@@ -420,7 +420,7 @@ const BACKUP_TABLES = [
   'tv_pairing_codes', 'tv_sessions'
 ];
 const RESTORE_ORDER = [
-  'users', 'machines', 'atelier_settings', 'sequences', 'pieces', 'operations', 'be_files',
+  'users', 'machines', 'atelier_settings', 'sequences', 'pieces', 'of_suivi_declare', 'operations', 'be_files',
   'pannes', 'maintenance_logs', 'piece_events', 'operation_stops', 'audit_logs',
   'planning_drafts', 'planning_published_segments', 'material_estimates', 'planning_unavailability',
   'trs_records', 'trs_record_batches', 'ai_daily_usage', 'ai_provider_usage', 'ai_user_limits',
