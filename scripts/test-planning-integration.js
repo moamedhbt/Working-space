@@ -39,6 +39,8 @@ try {for(let i=0;i<100;i++){try{if((await fetch(base+'/api/tv')).ok)break;}catch
  (await pgRun('UPDATE pieces SET planningValide=1 WHERE id=?', tvId));
  board=await req('/api/tv/board','GET',null,d);assert.equal(board.status,200);assert(board.data.machines.find(m=>m.id==='m1').queue.some(o=>o.ofId===tvId));assert(!JSON.stringify(board.data).includes('SECRET CLIENT'));
  (await pgRun("UPDATE operations SET statut='En cours', startedAt=0, tempsReelMin=0 WHERE id=?", tvOp));
+ await pgRun('INSERT INTO of_suivi_declare (pieceid,quantiteusinee,quantitefinie,quantitelivree,etape,indicationsoperateurs,delaiestime,updatedatms,updatedbyid) VALUES (?,?,?,?,?,?,?,?,?)',tvId,6,4,null,'Sous-traitance','Karim et Ali','',Date.now(),'u1');
+ let declaredCalendar=await req('/api/planning/calendar','GET',null,d);const declared=declaredCalendar.data.declarations.find(x=>x.pieceId===tvId);assert(declared);assert.equal(declared.usinees,6);assert.equal(declared.finies,4);assert.equal(declared.livrees,null);assert.equal(declared.resteAFinir,6);assert.equal(declared.resteALivrer,null);assert.equal(declared.operateurs,'Karim et Ali');
  let liveCalendar=await req('/api/planning/calendar','GET',null,d);assert(liveCalendar.data.running.some(x=>x.opId===tvOp),'opération en cours visible même sans créneau');assert.equal(liveCalendar.data.running.find(x=>x.opId===tvOp).startedAt,0);
  board=await req('/api/tv/board','GET',null,d);assert(!board.data.machines.find(m=>m.id==='m1').running.length);
  (await pgRun("UPDATE operations SET statut='En cours', startedAt=1, quantiteBonne=3 WHERE id=?", tvOp));(await pgRun('UPDATE pieces SET planningValide=0 WHERE id=?', tvId));(await pgRun('UPDATE machines SET enPanne=1 WHERE id=?', 'm1'));

@@ -746,6 +746,18 @@ router.get('/planning/calendar', auth, requireRole('directeur', 'chef'), async (
   const running = pieces.filter(p=>!p.archived).flatMap(p=>(p.operations||[])
     .filter(op=>!op.estSousTraitance && op.statut==='En cours')
     .map(op=>({opId:op.id,pieceId:p.id,nom:p.nom,libelle:op.libelle,machineId:op.machineId||null,machine:op.machine||'Non affectée',operateur:op.operateur||'Non affecté',startedAt:op.startedAt||0,quantiteBonne:op.quantiteBonne||0,quantitePrevue:p.quantitePrevue,planningValide:!!p.planningValide})));
+  // Un suivi est une déclaration de commande, pas la preuve qu'une machine tourne.
+  // Le présenter séparément des opérations démarrées, sans inventer de créneau.
+  const suiviRows = await queryAll('SELECT * FROM of_suivi_declare');
+  const activePieces = new Map(pieces.filter(p=>!p.archived).map(p=>[p.id,p]));
+  const declarations = suiviRows.filter(s=>activePieces.has(s.pieceId)).map(s=>{
+    const p=activePieces.get(s.pieceId);
+    const val=x=>x==null?null:Number(x);
+    const finies=val(s.quantitefinie),livrees=val(s.quantitelivree),total=Number(p.quantitePrevue);
+    return {pieceId:p.id,nom:p.nom,total,usinees:val(s.quantiteusinee),finies,livrees,
+      resteAFinir:finies===null?null:total-finies,resteALivrer:livrees===null?null:total-livrees,
+      etape:s.etape||'',operateurs:s.indicationsoperateurs||'',delaiEstime:s.delaiestime||''};
+  });
   const publishedSegments = new Map((await queryAll('SELECT * FROM planning_published_segments')).map(row => [row.opId,row]));
   let unscheduled = 0;
   for (const p of pieces) for (const op of p.operations || []) {
@@ -761,7 +773,7 @@ router.get('/planning/calendar', auth, requireRole('directeur', 'chef'), async (
       machineId: op.machineId, operateur: op.operateur, libelle: op.libelle,
       statut: op.statut, urgence: p.urgence, publie: p.planningValide });
   }
-  res.json({ segments, running, unscheduled, settings });
+  res.json({ segments, running, declarations, unscheduled, settings });
 });
 
 router.post('/planning/estimate-of', auth, requireRole('directeur', 'chef', 'be'), async (req, res) => {

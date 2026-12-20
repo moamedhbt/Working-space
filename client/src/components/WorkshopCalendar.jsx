@@ -26,6 +26,7 @@ export default function WorkshopCalendar({ state, draft = null, onFindGap, onRea
     libelle: op.libelle, statut: op.statut, publie: false }))) : null;
   const visibleSegments = draftSegments || data.segments;
   const running = Array.isArray(data.running) ? data.running : [];
+  const declarations = Array.isArray(data.declarations) ? data.declarations : [];
   const current=from(date);
   const first=mode==='semaine' ? move(current,-current.getDay()) : mode==='mois-detail' ? new Date(current.getFullYear(),current.getMonth(),1,12) : current;
   const count=mode==='jour'?1:mode==='semaine'?7:new Date(current.getFullYear(),current.getMonth()+1,0).getDate();
@@ -63,6 +64,11 @@ export default function WorkshopCalendar({ state, draft = null, onFindGap, onRea
       <strong className="text-sm text-emerald-200">En cours maintenant · {running.length}</strong>
       <p className="text-xs text-slate-400">État enregistré, même sans créneau. Cela ne crée ni ne publie de planning.</p>
       <div className="grid gap-2 sm:grid-cols-2">{running.map(op=><div key={op.opId} className="rounded-lg bg-slate-950/60 border border-emerald-800/60 p-3 text-xs text-slate-200 space-y-1"><strong className="text-white">{op.nom} · {op.libelle}</strong><p>{op.machine||'Machine à préciser'} · {op.operateur||'Opérateur à préciser'}</p><p>{op.quantiteBonne} / {op.quantitePrevue} pièces à cette étape{!op.planningValide?' · planning non publié':''}</p>{!op.startedAt&&<p className="text-amber-300">Heure de début non renseignée</p>}</div>)}</div>
+    </section>}
+    {declarations.length>0&&<section aria-label="Avancement déclaré" className="rounded-xl border border-cyan-700/60 bg-cyan-950/25 p-3 space-y-2">
+      <strong className="text-sm text-cyan-200">Avancement déclaré · {declarations.length}</strong>
+      <p className="text-xs text-slate-400">Informations confirmées pour les commandes. Elles ne démarrent pas une machine et ne créent pas de créneau.</p>
+      <div className="grid gap-2 sm:grid-cols-2">{declarations.map(d=><div key={d.pieceId} className="rounded-lg bg-slate-950/60 border border-cyan-800/60 p-3 text-xs text-slate-200 space-y-1"><strong className="text-white">{d.nom} · {d.pieceId}</strong><p>Total : {d.total} · Usinées : {d.usinees ?? 'à préciser'} · Finies : {d.finies ?? 'à préciser'} · Livrées : {d.livrees ?? 'à préciser'}</p><p>À finir : {d.resteAFinir ?? 'à préciser'} · À livrer : {d.resteALivrer ?? 'à préciser'}</p>{d.etape&&<p>Étape déclarée : {d.etape}</p>}{d.operateurs&&<p>Opérateurs indiqués : {d.operateurs}</p>}{d.delaiEstime&&<p>Délai indiqué : {d.delaiEstime}</p>}</div>)}</div>
     </section>}
     <div className="flex items-center gap-2"><button type="button" aria-label="Période précédente" onClick={()=>navigate(-1)} className="p-2 rounded-lg border border-slate-700 hover:bg-slate-800"><ChevronLeft size={15}/></button><div className="min-w-0 text-sm font-medium text-white capitalize">{label}</div><button type="button" aria-label="Période suivante" onClick={()=>navigate(1)} className="p-2 rounded-lg border border-slate-700 hover:bg-slate-800"><ChevronRight size={15}/></button><button type="button" onClick={()=>setDate(ymd(new Date()))} className="ml-auto text-xs text-cyan-300 hover:text-white">Aujourd’hui</button></div>
     {error && <div className="text-red-300 text-xs">Impossible de charger le planning : {error}</div>}
