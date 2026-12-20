@@ -2,7 +2,8 @@
 const assert=require('assert'),http=require('http'),path=require('path');const {spawn}=require('child_process');const {Client}=require('pg');const {createTestDb,dropTestDb,envFor}=require('./test-db-pg');
 (async()=>{let db,sql,server,fake;try{
  db=await createTestDb('atelier_suivi_chat');const port=3578,base=`http://127.0.0.1:${port}`;
- fake=http.createServer((req,res)=>{req.resume();req.on('end',()=>{res.writeHead(200,{'Content-Type':'application/json'});res.end(JSON.stringify({choices:[{message:{content:JSON.stringify({answer:'Voici le suivi à vérifier.',action:'suivi_of',pieceId:'of_test',suivi:{usinees:200,finies:null,livrees:null,etape:'Attente sous-traitance',operateurs:'Moussa matin, Nadjib soir',delaiEstime:'2 à 3 semaines'}})},finish_reason:'stop'}]}))})});await new Promise(r=>fake.listen(0,'127.0.0.1',r));
+ let mock={answer:'Voici le suivi à vérifier.',action:'suivi_of',pieceId:'of_test',suivi:{usinees:200,finies:null,livrees:null,etape:'Attente sous-traitance',operateurs:'Moussa matin, Nadjib soir',delaiEstime:'2 à 3 semaines'}};
+ fake=http.createServer((req,res)=>{req.resume();req.on('end',()=>{res.writeHead(200,{'Content-Type':'application/json'});res.end(JSON.stringify({choices:[{message:{content:JSON.stringify(mock)},finish_reason:'stop'}]}))})});await new Promise(r=>fake.listen(0,'127.0.0.1',r));
  server=spawn(process.execPath,['src/server.js'],{cwd:path.join(__dirname,'..'),env:{...process.env,...envFor(db.url),PORT:String(port)},stdio:'ignore'});
  let ready=false;for(let i=0;i<120;i++){try{if((await fetch(base+'/api/tv')).ok){ready=true;break}}catch{}await new Promise(r=>setTimeout(r,100))}assert(ready);
  sql=new Client({connectionString:db.url});await sql.connect();await sql.query("INSERT INTO pieces (id,nom,client,quantiteprevue,statut) VALUES ('of_test','Palier','TMM',1300,'À planifier')");
@@ -23,5 +24,17 @@ const assert=require('assert'),http=require('http'),path=require('path');const {
  const item=state.pieces.find(p=>p.id==='of_test');assert(item?.suiviDeclare);assert.equal(Number(item.suiviDeclare.usinees),200);assert.strictEqual(item.suiviDeclare.finies,null);assert.strictEqual(item.suiviDeclare.livrees,null);
  const unchanged=(await sql.query("SELECT quantiterealisee,planningvalide,operateurid,statut FROM pieces WHERE id='of_test'")).rows[0];assert.equal(Number(unchanged.quantiterealisee),0);assert.equal(Number(unchanged.planningvalide),0);assert.strictEqual(unchanged.operateurid,null);assert.equal(unchanged.statut,'À planifier');
  const rows=(await sql.query("SELECT * FROM of_suivi_declare WHERE pieceid='of_test'")).rows;assert.equal(rows.length,1);assert.equal(Number(rows[0].quantiteusinee),200);assert.strictEqual(rows[0].quantitefinie,null);assert.strictEqual(rows[0].quantitelivree,null);
- console.log('Chats Direction et Chef : aperçu, isolation, droits, confirmation unique, quantités OK');
+ mock={answer:'Voici une nouvelle commande à vérifier.',action:'create_of',travailDejaCommence:true,nom:'Bague neuve',client:'Client test',quantite:20,operations:[{libelle:'Tournage',machine:'Tour CNC 1'}]};
+ let creation=await req('/api/direction/assistant','POST',{question:'Cette commande a déjà commencé'},dir);assert.equal(creation.status,200);assert(!creation.data.newOf);assert(/déjà commencé/i.test(creation.data.actionError));
+ mock.travailDejaCommence=false;
+ creation=await req('/api/direction/assistant','POST',{question:'Je veux créer une commande'},dir);assert.equal(creation.status,200);assert(!creation.data.newOf);assert(/déjà commencé/i.test(creation.data.actionError));
+ const countBefore=Number((await sql.query('SELECT count(*) AS c FROM pieces')).rows[0].c);
+ creation=await req('/api/direction/assistant','POST',{question:'Prépare cette nouvelle commande, pas encore commencée'},dir);assert.equal(creation.status,200,JSON.stringify(creation.data));
+ const n=creation.data.newOf;assert(n);assert.equal(n.quantitePrevue,20);assert.equal(Number((await sql.query('SELECT count(*) AS c FROM pieces')).rows[0].c),countBefore);
+ const payload={requestKey:'direction-test-creation-0001',snapshot:n.snapshot,nom:n.nom,client:n.client,quantite:n.quantitePrevue,urgence:n.urgence,matiere:n.matiere==='À définir'?'':n.matiere,delai:n.delai||'',operations:n.operations.map(o=>({libelle:o.libelle,machine:o.machineNom}))};
+ assert.equal((await req('/api/direction/confirm-new-of','POST',payload,operateur)).status,403);
+ const created=await req('/api/direction/confirm-new-of','POST',payload,dir);assert.equal(created.status,200,JSON.stringify(created.data));assert(created.data.id);
+ const again=await req('/api/direction/confirm-new-of','POST',payload,dir);assert.equal(again.status,200);assert(again.data.already);assert.equal(again.data.id,created.data.id);
+ const piece=(await sql.query('SELECT * FROM pieces WHERE id=$1',[created.data.id])).rows[0];assert.strictEqual(piece.operateurid,null);assert.strictEqual(piece.delai,null);assert.equal(Number(piece.quantiteprevue),20);
+ console.log('Chats Direction et Chef : suivi, aperçu, droits, confirmation unique et création non commencée OK');
 }finally{if(server){const wait=new Promise(r=>server.once('exit',r));server.kill('SIGTERM');await wait}if(sql)await sql.end();if(fake)await new Promise(r=>fake.close(r));if(db)await dropTestDb(db.name)}})().catch(e=>{console.error(e);process.exitCode=1});
