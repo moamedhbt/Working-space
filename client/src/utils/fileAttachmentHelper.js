@@ -129,7 +129,8 @@ export async function prepareVisionAttachment(file, maxPdfPages = 2) {
       const ctx = canvas.getContext('2d');
       ctx.fillStyle = '#ffffff';
       ctx.fillRect(0, 0, canvas.width, canvas.height);
-      await page.render({ canvasContext: ctx, viewport: vp }).promise;
+      // Les plans ne doivent jamais exécuter les scripts éventuellement inclus dans le PDF.
+      await page.render({ canvasContext: ctx, viewport: vp, enableScripting: false }).promise;
 
       const jpgDataUrl = canvas.toDataURL('image/jpeg', 0.90);
       results.push({
