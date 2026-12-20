@@ -741,6 +741,11 @@ router.get('/planning/calendar', auth, requireRole('directeur', 'chef'), async (
   const settings = await getSettings();
   const pieces = await getEnrichedPieces("WHERE p.statut NOT IN ('Clôturé', 'Refusé')");
   const segments = [];
+  // Montrer l'état réel même quand aucune date de planning n'est enregistrée.
+  // Une déclaration en texte libre ne démarre jamais une opération à elle seule.
+  const running = pieces.filter(p=>!p.archived).flatMap(p=>(p.operations||[])
+    .filter(op=>!op.estSousTraitance && op.statut==='En cours')
+    .map(op=>({opId:op.id,pieceId:p.id,nom:p.nom,libelle:op.libelle,machineId:op.machineId||null,machine:op.machine||'Non affectée',operateur:op.operateur||'Non affecté',startedAt:op.startedAt||0,quantiteBonne:op.quantiteBonne||0,quantitePrevue:p.quantitePrevue,planningValide:!!p.planningValide})));
   const publishedSegments = new Map((await queryAll('SELECT * FROM planning_published_segments')).map(row => [row.opId,row]));
   let unscheduled = 0;
   for (const p of pieces) for (const op of p.operations || []) {
@@ -756,7 +761,7 @@ router.get('/planning/calendar', auth, requireRole('directeur', 'chef'), async (
       machineId: op.machineId, operateur: op.operateur, libelle: op.libelle,
       statut: op.statut, urgence: p.urgence, publie: p.planningValide });
   }
-  res.json({ segments, unscheduled, settings });
+  res.json({ segments, running, unscheduled, settings });
 });
 
 router.post('/planning/estimate-of', auth, requireRole('directeur', 'chef', 'be'), async (req, res) => {

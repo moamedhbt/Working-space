@@ -25,6 +25,7 @@ export default function WorkshopCalendar({ state, draft = null, onFindGap, onRea
     operateur: state.users.find(u => u.id === op.operateurId)?.nom || 'À affecter',
     libelle: op.libelle, statut: op.statut, publie: false }))) : null;
   const visibleSegments = draftSegments || data.segments;
+  const running = Array.isArray(data.running) ? data.running : [];
   const current=from(date);
   const first=mode==='semaine' ? move(current,-current.getDay()) : mode==='mois-detail' ? new Date(current.getFullYear(),current.getMonth(),1,12) : current;
   const count=mode==='jour'?1:mode==='semaine'?7:new Date(current.getFullYear(),current.getMonth()+1,0).getDate();
@@ -58,6 +59,11 @@ export default function WorkshopCalendar({ state, draft = null, onFindGap, onRea
       <div><div className="text-white font-semibold flex items-center gap-2"><CalendarDays size={17} className="text-cyan-400"/> Planning des machines</div><div className="text-xs text-slate-400 mt-1">{draft ? 'Aperçu du brouillon · aucune modification publiée' : `Créneaux enregistrés · durée restante estimée · ${data.unscheduled} opération(s) sans créneau`}</div></div>
       <div className="flex rounded-lg border border-slate-700 p-1 gap-1">{[['jour','Jour'],['semaine','Semaine'],['mois','Mois']].map(([v,l])=><button type="button" key={v} aria-pressed={mode===v || (v==='mois' && mode==='mois-detail')} onClick={()=>setMode(v)} className={`px-3 py-1.5 rounded-md text-xs ${(mode===v || (v==='mois' && mode==='mois-detail'))?'bg-cyan-400 text-slate-950 font-semibold':'text-slate-300 hover:bg-slate-800'}`}>{l}</button>)}</div>
     </div>
+    {running.length>0&&<section aria-label="Opérations en cours" className="rounded-xl border border-emerald-700/60 bg-emerald-950/25 p-3 space-y-2">
+      <strong className="text-sm text-emerald-200">En cours maintenant · {running.length}</strong>
+      <p className="text-xs text-slate-400">État enregistré, même sans créneau. Cela ne crée ni ne publie de planning.</p>
+      <div className="grid gap-2 sm:grid-cols-2">{running.map(op=><div key={op.opId} className="rounded-lg bg-slate-950/60 border border-emerald-800/60 p-3 text-xs text-slate-200 space-y-1"><strong className="text-white">{op.nom} · {op.libelle}</strong><p>{op.machine||'Machine à préciser'} · {op.operateur||'Opérateur à préciser'}</p><p>{op.quantiteBonne} / {op.quantitePrevue} pièces à cette étape{!op.planningValide?' · planning non publié':''}</p>{!op.startedAt&&<p className="text-amber-300">Heure de début non renseignée</p>}</div>)}</div>
+    </section>}
     <div className="flex items-center gap-2"><button type="button" aria-label="Période précédente" onClick={()=>navigate(-1)} className="p-2 rounded-lg border border-slate-700 hover:bg-slate-800"><ChevronLeft size={15}/></button><div className="min-w-0 text-sm font-medium text-white capitalize">{label}</div><button type="button" aria-label="Période suivante" onClick={()=>navigate(1)} className="p-2 rounded-lg border border-slate-700 hover:bg-slate-800"><ChevronRight size={15}/></button><button type="button" onClick={()=>setDate(ymd(new Date()))} className="ml-auto text-xs text-cyan-300 hover:text-white">Aujourd’hui</button></div>
     {error && <div className="text-red-300 text-xs">Impossible de charger le planning : {error}</div>}
     {!error && !draft && visibleSegments.length === 0 && mode !== 'mois' && <div className="rounded-lg border border-dashed border-slate-600 bg-slate-900/50 p-4 text-xs text-slate-300 space-y-1">

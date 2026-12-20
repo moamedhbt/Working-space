@@ -39,10 +39,11 @@ try {for(let i=0;i<100;i++){try{if((await fetch(base+'/api/tv')).ok)break;}catch
  (await pgRun('UPDATE pieces SET planningValide=1 WHERE id=?', tvId));
  board=await req('/api/tv/board','GET',null,d);assert.equal(board.status,200);assert(board.data.machines.find(m=>m.id==='m1').queue.some(o=>o.ofId===tvId));assert(!JSON.stringify(board.data).includes('SECRET CLIENT'));
  (await pgRun("UPDATE operations SET statut='En cours', startedAt=0, tempsReelMin=0 WHERE id=?", tvOp));
+ let liveCalendar=await req('/api/planning/calendar','GET',null,d);assert(liveCalendar.data.running.some(x=>x.opId===tvOp),'opération en cours visible même sans créneau');assert.equal(liveCalendar.data.running.find(x=>x.opId===tvOp).startedAt,0);
  board=await req('/api/tv/board','GET',null,d);assert(!board.data.machines.find(m=>m.id==='m1').running.length);
  (await pgRun("UPDATE operations SET statut='En cours', startedAt=1, quantiteBonne=3 WHERE id=?", tvOp));(await pgRun('UPDATE pieces SET planningValide=0 WHERE id=?', tvId));(await pgRun('UPDATE machines SET enPanne=1 WHERE id=?', 'm1'));
  board=await req('/api/tv/board','GET',null,d);assert.equal(board.data.machines.find(m=>m.id==='m1').running[0].quantity,3);assert.equal(board.data.machines.find(m=>m.id==='m1').enPanne,1);assert(!board.data.machines.find(m=>m.id==='m1').running[0].published);
- (await pgRun('UPDATE machines SET enPanne=0 WHERE id=?', 'm1'));(await pgRun('DELETE FROM pieces WHERE id=?', tvId));
+ (await pgRun('UPDATE machines SET enPanne=0 WHERE id=?', 'm1'));(await pgRun("UPDATE operations SET statut='Terminée' WHERE id=?",tvOp));liveCalendar=await req('/api/planning/calendar','GET',null,d);assert(!liveCalendar.data.running.some(x=>x.opId===tvOp),'terminée retirée des en cours');(await pgRun('DELETE FROM pieces WHERE id=?', tvId));
  console.log('✅ TV : authentification, données réelles, publication, panne et projection sans client');
 
  // Saving OF details must not silently rewrite a different operation's assignment.
