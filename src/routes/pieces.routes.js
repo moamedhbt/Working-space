@@ -367,7 +367,7 @@ router.get('/state', auth, async (req, res) => {
 
 // Création d'un OF — logique partagée par la route POST /pieces et par l'assistant IA.
 // Renvoie { ok, id, validationDirection } ou { error, status }.
-async function createPieceFromInput(req, b) {
+async function createPieceFromInput(req, b, options = {}) {
   if (!b.nom || !String(b.nom).trim()) {
     return { error: 'Le nom de la pièce est requis', status: 400 };
   }
@@ -382,7 +382,7 @@ async function createPieceFromInput(req, b) {
   const matchingMachine = requestedMachine && (!requestedType || await queryOne('SELECT id FROM machines WHERE id=? AND type=? AND actif=1',[requestedMachine,requestedType]));
   if (b.estRepriseEnCours && requestedType && !matchingMachine) return { error: 'Pour une reprise, choisissez la machine réelle du type indiqué.', status: 400 };
   const machineId = (matchingMachine ? requestedMachine : null) || defaultMach?.id || null;
-  const operateurId = await resolveOperateurId(b.operateurId, b.operateur) || defaultOp?.id || null;
+  const operateurId = await resolveOperateurId(b.operateurId, b.operateur) || (options.assistantSafe ? null : (defaultOp?.id || null));
   const quantitePrevue = Math.max(1, parseInt(b.quantitePrevue || 10, 10) || 10);
   const tempsReglageMin = Math.max(0, parseInt(b.tempsReglageMin ?? 15, 10) || 0);
   const tempsUnitaireMin = Math.max(0, Number(b.tempsUnitaireMin ?? 0) || 0);
@@ -391,7 +391,7 @@ async function createPieceFromInput(req, b) {
   const chuteDispo = estReprise ? 1 : (b.chuteDispo ? 1 : 0);
   const achatFait = estReprise ? 1 : (b.matiereDispo ? 1 : 0);
   const urgence = ['Critique', 'Urgent', 'Normal'].includes(b.urgence) ? b.urgence : 'Normal';
-  const delai = b.delai || new Date(Date.now() + 5 * 86400000).toISOString().slice(0, 10);
+  const delai = b.delai || (options.assistantSafe ? null : new Date(Date.now() + 5 * 86400000).toISOString().slice(0, 10));
   const validationDirection = req.user.role === 'directeur' ? 1 : 0;
   const beNonRequis = b.beNonRequis ? 1 : 0;
   const beValide = estReprise ? 1 : 0;

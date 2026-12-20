@@ -74,6 +74,11 @@ const { remapRow } = require('../src/db/pgcore');
       assert(!missingQty.data.newOf, 'pas de quantité fictive');
       assert(/quantité totale/i.test(missingQty.data.answer));
       assert.equal(Number((await sql.query('SELECT COUNT(*) AS c FROM pieces')).rows[0].c), before);
+      mockAnswer = { answer: 'Préparation', action: 'create_of', nom: 'Palier', quantite: 5, operations: [{libelle:'Tournage',machine:'tour'}] };
+      const ambiguous = await req('/api/planning/copilot', 'POST', { question: '5 paliers sur un tour' }, d);
+      assert.equal(ambiguous.status, 200);
+      assert(!ambiguous.data.newOf, 'tour ambigu non attribué automatiquement');
+      assert(/ambiguë/i.test(ambiguous.data.answer));
       mockAnswer = initialMock;
 
       // 1) Le copilote propose : APERÇU seulement, AUCUNE création
@@ -111,6 +116,11 @@ const { remapRow } = require('../src/db/pgcore');
       assert(conf.data.id && /^OF-/.test(conf.data.id), 'identifiant OF attribué');
       const piece = (await sql.query('SELECT * FROM pieces WHERE id=$1', [conf.data.id])).rows[0];
       assert(piece && piece.nom === 'Bague polyamide Ø40' && Number(piece.quantiteprevue) === 5 && piece.urgence === 'Urgent');
+      assert.equal(piece.operateurid, null, 'aucun opérateur inventé');
+      assert.equal(piece.delai, null, 'aucune date inventée');
+      assert.equal(Number(piece.chutedispo), 0, 'stock non supposé disponible');
+      assert.equal(Number(piece.achatfait), 0, 'achat non supposé validé');
+      assert(n.warnings.some(w=>/Aucun opérateur/.test(w)));
       const ops = (await sql.query('SELECT libelle, machineid, statut FROM operations WHERE pieceid=$1 ORDER BY ordre', [conf.data.id])).rows;
       assert.equal(ops.length, 3, 'trois opérations créées');
       assert.equal(ops[0].libelle, 'Tournage');

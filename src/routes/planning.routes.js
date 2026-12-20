@@ -523,11 +523,12 @@ async function buildNewOfPreview(user, data) {
   const findMachine = ref => {
     const r = norm(ref);
     if (!r) return null;
-    return machines.find(m => norm(m.nom) === r)
-      || machines.find(m => norm(m.type) === r)
-      || machines.find(m => norm(m.nom).includes(r) || r.includes(norm(m.nom)))
-      || machines.find(m => norm(m.type).includes(r) || r.includes(norm(m.type)))
-      || (machines.length === 1 ? machines[0] : null);
+    const exact = machines.filter(m => norm(m.nom) === r);
+    if (exact.length === 1) return exact[0];
+    const byType = machines.filter(m => norm(m.type) === r);
+    if (byType.length === 1) return byType[0];
+    const matches = machines.filter(m => norm(m.nom).includes(r) || norm(m.type).includes(r));
+    return matches.length === 1 ? matches[0] : null;
   };
   const rawOps = Array.isArray(data.operations) ? data.operations.slice(0, 8) : [];
   const ops = [];
@@ -538,7 +539,9 @@ async function buildNewOfPreview(user, data) {
     const m = findMachine(refMachine);
     ops.push({ libelle: libelle || (m ? `${m.type || 'Usinage'}` : 'Usinage'), machineId: m?.id || '', machineNom: m?.nom || '', machineType: m?.type || '', refMachine });
   }
-  const unknownMachines = ops.filter(o => !o.machineId && o.refMachine).map(o => o.refMachine);
+  if (!ops.length) return { error: 'Précisez au moins une étape de travail et sa machine.' };
+  const unknownMachines = ops.filter(o => !o.machineId).map(o => o.refMachine || o.libelle);
+  if (unknownMachines.length) return { error: `Machine absente ou ambiguë pour ${unknownMachines.join(', ')}. Précisez son nom ; rien n’a été créé.` };
   // Durées estimées par le serveur (jamais inventées par l'IA) à partir de l'historique et des machines.
   const allPieces = await getEnrichedPieces();
   const settings = await getSettings();
@@ -550,9 +553,9 @@ async function buildNewOfPreview(user, data) {
       const machine = machines.find(m => m.id === o.machineId) || null;
       return { libelle: o.libelle, machineId: o.machineId || '', machineNom: o.machineNom || machine?.nom || '', machineType: o.machineType || machine?.type || '', refMachine: o.refMachine || '', tempsReglageMin: reglage, tempsUnitaireMin: perOp, tempsPrevuMin: computeOpPlannedMin(reglage, perOp, quantite, 120) };
     });
-  const input = { nom, client: client || 'Client Standard', quantitePrevue: quantite, urgence, matiere, delai: delai || undefined, typeMachine: operations[0]?.machineType || '', machineId: operations[0]?.machineId || '', chuteDispo: true, matiereDispo: true, operations: operations.map(o => ({ libelle: o.libelle, machineId: o.machineId, machine: o.machineNom, tempsReglageMin: o.tempsReglageMin, tempsUnitaireMin: o.tempsUnitaireMin, tempsPrevuMin: o.tempsPrevuMin })) };
+  const input = { nom, client: client || 'À préciser', quantitePrevue: quantite, urgence, matiere, delai: delai || undefined, typeMachine: operations[0]?.machineType || '', machineId: operations[0]?.machineId || '', chuteDispo: false, matiereDispo: false, operations: operations.map(o => ({ libelle: o.libelle, machineId: o.machineId, machine: o.machineNom, tempsReglageMin: o.tempsReglageMin, tempsUnitaireMin: o.tempsUnitaireMin, tempsPrevuMin: o.tempsPrevuMin })) };
   const snapshot = crypto.createHash('sha256').update(JSON.stringify(input)).digest('hex');
-  return { preview: { nom, client: input.client, quantitePrevue: quantite, urgence, matiere: matiere || 'À définir', delai: delai || '', operations, estimate: { tempsReglageMin: reglage, tempsUnitaireMin: perOp, tempsTotalMin: operations.reduce((s, o) => s + o.tempsPrevuMin, 0), source: 'estimation serveur (historique/machines)' }, warnings: unknownMachines.length ? [`Machine non reconnue : ${unknownMachines.join(', ')} — vérifiez le choix.`] : [], snapshot }, input };
+  return { preview: { nom, client: input.client, quantitePrevue: quantite, urgence, matiere: matiere || 'À définir', delai: delai || '', operations, estimate: { tempsReglageMin: reglage, tempsUnitaireMin: perOp, tempsTotalMin: operations.reduce((s, o) => s + o.tempsPrevuMin, 0), source: 'estimation serveur (historique/machines)' }, warnings: ['Aucun opérateur affecté : à préciser.', 'Matière non confirmée : dossier marqué à acheter, à vérifier.', ...(!delai ? ['Délai client non renseigné.'] : []), ...(!client ? ['Client non renseigné.'] : [])], snapshot }, input };
 }
 
 router.post('/direction/confirm-new-of', auth, requireRole('directeur', 'chef'), async (req, res, next) => {
@@ -569,7 +572,7 @@ router.post('/direction/confirm-new-of', auth, requireRole('directeur', 'chef'),
     if (rebuilt.preview.snapshot !== snapshot) return res.status(409).json({ error: 'La proposition a changé. Demandez un nouvel aperçu.' });
     const claimed = await queryOne('INSERT INTO ai_new_of_requests (requestkey, userid, pieceid, createdat) VALUES (?,?,?,?) ON CONFLICT (requestkey) DO NOTHING RETURNING requestkey', [key, req.user.id, '', Date.now()]);
     if (!claimed) { const again = await queryOne('SELECT pieceid FROM ai_new_of_requests WHERE requestkey=?', [key]); return res.json({ ok: true, id: again?.pieceId || '', already: true }); }
-    const result = await createPieceFromInput(req, rebuilt.input);
+    const result = await createPieceFromInput(req, rebuilt.input, { assistantSafe: true });
     if (result.error) { await runSql('DELETE FROM ai_new_of_requests WHERE requestkey=?', [key]); return res.status(result.status || 400).json({ error: result.error }); }
     await runSql('UPDATE ai_new_of_requests SET pieceid=? WHERE requestkey=?', [result.id, key]);
     await logAudit(req.user, 'OF CRÉÉ (assistant)', `${result.id} — ${rebuilt.preview.nom} (${rebuilt.preview.quantitePrevue} pcs) après aperçu et confirmation`);
