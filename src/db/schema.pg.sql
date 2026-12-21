@@ -341,6 +341,9 @@ CREATE TABLE IF NOT EXISTS of_suivi_declare (
   CHECK (quantitelivree IS NULL OR quantitefinie IS NULL OR quantitelivree <= quantitefinie)
 );
 
+-- Relais optionnel, validé côté serveur ; absence = fonctionnement historique.
+ALTER TABLE operations ADD COLUMN IF NOT EXISTS relaisjson TEXT NOT NULL DEFAULT '';
+
 -- Lien explicite, unique et traçable entre la déclaration et son étape.
 ALTER TABLE of_suivi_declare ADD COLUMN IF NOT EXISTS operationlieeid TEXT;
 ALTER TABLE of_suivi_declare ADD COLUMN IF NOT EXISTS quantiteliee BIGINT;

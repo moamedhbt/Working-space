@@ -1,4 +1,5 @@
 import SuiviResume from './SuiviResume';
+import OperationRelay from './OperationRelay';
 import React, { useState } from 'react';
 import {
   Bot, CheckCircle, Cpu, Plus, AlertTriangle, ChevronDown, ChevronUp,
@@ -470,6 +471,7 @@ export default function ChefView({ state, user, reload, search = '' }) {
                                 >
                                   {operators.map(o => <option key={o.id} value={o.id}>{o.nom}</option>)}
                                 </select>
+                                {['En attente','En pause'].includes(op.statut) && <OperationRelay key={`${op.id}-${op.relaisJson||''}`} op={op} operators={operators} reload={reload}/>}
                               </div>
                               <div className="md:col-span-3 flex flex-wrap items-center gap-1 text-[11px]"><span className="w-full text-slate-400">Réglage + temps par pièce · réel/prévu</span>
                                 <input

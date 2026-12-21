@@ -116,5 +116,6 @@
  "coutsoustraitance": "coutSousTraitance",
  "quantiteattendue": "quantiteAttendue",
  "operationlieeid": "operationLieeId",
- "quantiteliee": "quantiteLiee"
+ "quantiteliee": "quantiteLiee",
+ "relaisjson": "relaisJson"
 }

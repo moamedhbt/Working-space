@@ -25,6 +25,7 @@ const { MATERIALS, computeMaterialEstimate } = require('../services/materialEsti
 const { analyzePlanDocument, refineCadSpecWithAI } = require('../services/planAnalyzer');
 const { auth, requireRole } = require('../middleware/auth');
 const uploadGuard = require('../services/uploadGuard');
+const { mayOperate,readRelay } = require('../services/operationRelay');
 
 const router = express.Router();
 if (!fs.existsSync(UPLOADS_DIR)) fs.mkdirSync(UPLOADS_DIR, { recursive: true });
@@ -102,7 +103,7 @@ async function cascadeShortfallAfterFinish(pieceId, finishedOp, qBonne) {
 
 async function runOperationAction(op, piece, action, body, reqUser) {
   const b = body || {};
-  const canOperate = ['directeur', 'chef'].includes(reqUser.role) || op.operateurId === reqUser.id;
+  const canOperate = mayOperate(op,reqUser);
   if (!canOperate) {
     return { status: 403, error: 'Cette opération est affectée à un autre opérateur' };
   }
@@ -126,7 +127,7 @@ async function runOperationAction(op, piece, action, body, reqUser) {
     const unavailable = await queryOne(`SELECT resourceType, reason FROM planning_unavailability
       WHERE ((resourceType = 'machine' AND resourceId = ?) OR (resourceType = 'operator' AND resourceId = ?))
       AND (startDate || ' ' || startTime) <= ? AND (endDate || ' ' || endTime) > ? LIMIT 1`,
-      [op.machineId, op.operateurId, localNow, localNow]);
+      [op.machineId, reqUser.role === 'operateur' ? reqUser.id : op.operateurId, localNow, localNow]);
     if (unavailable) return {status:400,error:`${unavailable.resourceType === 'machine' ? 'Machine' : 'Opérateur'} indisponible${unavailable.reason ? ' : '+unavailable.reason : ''}`};
     const occupying = await queryOne("SELECT id FROM operations WHERE machineId = ? AND statut = 'En cours' AND id != ? LIMIT 1", [machine.id, op.id]);
     if (occupying) return { status: 400, error: 'Machine déjà occupée par une autre opération en cours' };
@@ -738,7 +739,7 @@ router.post('/operations/:opId/stop', auth, async (req, res) => {
   const piece = await queryOne('SELECT * FROM pieces WHERE id = ?', [op.pieceId]);
   if (!piece) return res.status(404).json({ error: 'OF introuvable' });
 
-  const canOperate = ['directeur', 'chef'].includes(req.user.role) || op.operateurId === req.user.id;
+  const canOperate = mayOperate(op,req.user);
   if (!canOperate) return res.status(403).json({ error: 'Cette opération est affectée à un autre opérateur' });
 
   const ALLOWED_CATS = ['panne', 'outil', 'matiere', 'plan_be', 'pause'];
@@ -1150,6 +1151,37 @@ router.put('/operations/:opId/consigne',auth,requireRole('directeur','chef'),asy
   res.json({ok:true});
 });
 
+// Configuration explicite d'un relais ; les deux identités sont vérifiées côté serveur.
+router.put('/operations/:opId/relais', auth, requireRole('directeur','chef'), async (req,res,next)=>{
+ try {
+  const shifts=req.body?.shifts;
+  if(shifts!==null&&(!Array.isArray(shifts)||shifts.length!==2))return res.status(400).json({error:'Indiquez les deux opérateurs et leurs horaires.'});
+  const clean=shifts===null?null:shifts.map(s=>({operatorId:s?.operatorId,start:s?.start,end:s?.end}));
+  await transaction(async()=>{
+   const op=await queryOne('SELECT * FROM operations WHERE id=? FOR UPDATE',[req.params.opId]);
+   if(!op||op.estSousTraitance)throw Object.assign(new Error('Opération interne introuvable.'),{status:404});
+   if(!['En attente','En pause'].includes(op.statut))throw Object.assign(new Error('Mettez l’opération en pause avant de modifier le relais.'),{status:409});
+   const piece=await queryOne('SELECT * FROM pieces WHERE id=? FOR UPDATE',[op.pieceId]);
+   if(!piece||piece.archived||['Clôturé','Refusé'].includes(piece.statut))throw Object.assign(new Error('Commande indisponible.'),{status:409});
+   for(const shift of clean||[]){
+    if(typeof shift.operatorId!=='string'||!await queryOne("SELECT id FROM users WHERE id=? AND role='operateur' AND actif=1",[shift.operatorId]))throw Object.assign(new Error('Opérateur actif introuvable.'),{status:400});
+   }
+   if(clean){
+    const settings=await getSettings();
+    // Le calcul valide aussi les horaires, l'ordre et l'absence de chevauchement.
+    try {require('../services/relayPlanner').planRelay({start:require('../services/workshopPlanner').wallNow(),duration:5,machineId:op.machineId||'verification',settings,shifts:clean});}
+    catch(e){throw Object.assign(new Error(e.message),{status:400});}
+    clean.sort((a,b)=>a.start.localeCompare(b.start));
+   }
+   await runSql('UPDATE operations SET operateurid=?,relaisjson=? WHERE id=?',[clean?clean[0].operatorId:op.operateurId,clean?JSON.stringify(clean):'',op.id]);
+   await runSql('UPDATE pieces SET planningvalide=0,chefvalide=0 WHERE id=?',[op.pieceId]);
+   await syncPieceFromOperations(op.pieceId);
+  });
+  await logAudit(req.user,'RELAIS OPÉRATEURS',`${req.params.opId} · horaires à vérifier avant publication`);
+  res.json({ok:true,shifts:clean});
+ } catch(e){if(e.status)return res.status(e.status).json({error:e.message});next(e);}
+});
+
 router.put('/operations/:opId', auth, requireRole('directeur', 'chef'), async (req, res) => {
   const { opId } = req.params;
   const op = await queryOne('SELECT * FROM operations WHERE id = ?', [opId]);
@@ -1159,6 +1191,7 @@ router.put('/operations/:opId', auth, requireRole('directeur', 'chef'), async (r
   const piece = await queryOne('SELECT * FROM pieces WHERE id = ?', [op.pieceId]);
 
   const b = req.body || {};
+  if (op.relaisJson && (b.operateurId !== undefined || b.operateur !== undefined || b.estSousTraitance)) return res.status(409).json({error:'Modifiez le relais des deux opérateurs avant de changer cette affectation.'});
   if (b.machineTypeRequis !== undefined && (typeof b.machineTypeRequis !== 'string' || b.machineTypeRequis.length > 150 || (b.machineTypeRequis && !await queryOne('SELECT id FROM machines WHERE type = ? AND actif = 1', [b.machineTypeRequis])))) return res.status(400).json({error:'Type de machine actif invalide.'});
   const machineTypeRequis = b.machineTypeRequis !== undefined ? b.machineTypeRequis : (op.machineTypeRequis || '');
   const libelle = b.libelle !== undefined && String(b.libelle).trim() ? String(b.libelle).trim() : op.libelle;
@@ -1349,7 +1382,7 @@ router.post('/pieces/:id/:action', auth, async (req, res) => {
     const ops = await queryAll('SELECT * FROM operations WHERE pieceId = ? ORDER BY ordre ASC, rowid ASC', [id]);
     const targetOp =
       ops.find(o => o.statut === 'En cours') ||
-      ops.find(o => o.statut !== 'Terminée' && o.operateurId === req.user.id) ||
+      ops.find(o => o.statut !== 'Terminée' && mayOperate(o,req.user)) ||
       ops.find(o => o.statut !== 'Terminée') ||
       ops[0];
     if (!targetOp) return res.status(400).json({ error: 'Aucune opération sur cet OF' });

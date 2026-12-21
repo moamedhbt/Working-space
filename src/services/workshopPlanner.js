@@ -94,6 +94,7 @@ function createProposal({pieces,machines,users,settings,now=wallNow(),priorityFi
   const all=pieces.filter(p=>!p.archived&&!['Clôturé','Refusé'].includes(p.statut));
   // Reserve running machines from now until their conservatively estimated end.
   for(const p of all) for(const op of p.operations||[]) if(op.statut==='En cours' && op.machineId) {
+    if(op.relaisJson){const message=`${p.id} : relais en cours à vérifier avant publication`;blockers.push(message);fatal.push(message);blockedPieceIds.add(p.id);continue;}
     const m=byMachine.get(op.machineId);
     if(!m) { const message=`${p.id} : machine de l'opération en cours introuvable`; blockers.push(message); fatal.push(message); blockedPieceIds.add(p.id); continue; }
     const elapsed=op.startedAt>0?Math.max(0,Math.floor((Date.now()-op.startedAt)/60000)):0;
@@ -117,7 +118,7 @@ function createProposal({pieces,machines,users,settings,now=wallNow(),priorityFi
     for (const p of all) {
       if (!p.planningValide || p.id===priorityFirst || !p.validationDirection || (!p.beValide&&!p.beNonRequis) || !p.chefValide || (!p.chuteDispo&&!p.achatFait)) continue;
       const pending=(p.operations||[]).filter(o=>o.statut!=='Terminée').sort((a,b)=>a.ordre-b.ordre);
-      if (!pending.length || pending.some(o=>o.statut!=='En attente'||o.estSousTraitance||(p.stops||[]).some(s=>s.operationId===o.id&&s.statut==='Ouvert'))) continue;
+      if (!pending.length || pending.some(o=>o.relaisJson||o.statut!=='En attente'||o.estSousTraitance||(p.stops||[]).some(s=>s.operationId===o.id&&s.statut==='Ouvert'))) continue;
       let prior=now, valid=true; const entries=[], local=[];
       for (const op of pending) {
         const m=byMachine.get(op.machineId), u=byUser.get(op.operateurId), seg=preservedSegments[op.id];
@@ -150,6 +151,7 @@ function createProposal({pieces,machines,users,settings,now=wallNow(),priorityFi
       continue;
     }
     const reasons=[];
+    if((p.operations||[]).some(o=>o.relaisJson && o.statut!=='Terminée')) reasons.push('relais à deux opérateurs : calcul non encore intégré');
     if(!p.validationDirection) reasons.push('Direction');
     if(!p.beValide&&!p.beNonRequis) reasons.push('BE');
     if(!p.chefValide) reasons.push('chef');

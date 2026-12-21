@@ -48,7 +48,7 @@ export default function OperateurView({ state, user, reload }) {
     const ops = piece.operations || [];
     for (let i = 0; i < ops.length; i++) {
       const op = ops[i];
-      if (!op.estSousTraitance && op.operateurId === user.id && (piece.planningValide || ['En cours', 'En pause', 'Panne machine'].includes(op.statut))) {
+      if (!op.estSousTraitance && (op.operateurId === user.id || (()=>{try{return JSON.parse(op.relaisJson||'[]').some(s=>s.operatorId===user.id)}catch{return false}})()) && (piece.planningValide || ['En cours', 'En pause', 'Panne machine'].includes(op.statut))) {
         const prevOp = i > 0 ? ops[i - 1] : null;
         myTasks.push({ piece, op, opIndex: i + 1, opsTotal: ops.length, prevOp });
       }
