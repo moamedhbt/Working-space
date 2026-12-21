@@ -1,3 +1,4 @@
+const {readRelay}=require('./operationRelay');
 // Deterministic planning proposal. Dates are wall-clock minutes in the workshop timezone.
 // This module never writes production data; publishing must independently revalidate the snapshot.
 const DAY = 1440;
@@ -92,6 +93,11 @@ function createProposal({pieces,machines,users,settings,now=wallNow(),priorityFi
   const cal=makeCalendar(settings), byMachine=new Map(machines.map(m=>[m.id,m])), byUser=new Map(users.map(u=>[u.id,u]));
   const busy=new Map(), blockers=[], warnings=[], operations=[], blockedPieceIds=new Set(), fatal=[], publishablePieceIds=[];
   const all=pieces.filter(p=>!p.archived&&!['Clôturé','Refusé'].includes(p.statut));
+  const relayUsers=new Set(all.flatMap(p=>(p.operations||[]).filter(o=>o.statut!=='Terminée').flatMap(o=>readRelay(o.relaisJson).map(s=>s.operatorId))));
+  // Les OF concernés par un relais sont recalculés ensemble pour contrôler les
+  // disponibilités des opérateurs ; ne pas figer des créneaux mono-opérateur.
+  if(relayUsers.size && preservedSegments){preservedSegments=null;warnings.push('Relais : recalcul complet nécessaire pour vérifier les disponibilités opérateurs.');}
+  const reservationsFor=ids=>operations.flatMap(item=>(item.segments||[]).filter(s=>ids.includes(s.operateurId||item.operateurId)).map(s=>({resourceType:'operator',resourceId:s.operateurId||item.operateurId,startDate:s.date,startTime:s.start,endDate:s.date,endTime:s.end})));
   // Reserve running machines from now until their conservatively estimated end.
   for(const p of all) for(const op of p.operations||[]) if(op.statut==='En cours' && op.machineId) {
     if(op.relaisJson){const message=`${p.id} : relais en cours à vérifier avant publication`;blockers.push(message);fatal.push(message);blockedPieceIds.add(p.id);continue;}
@@ -101,6 +107,7 @@ function createProposal({pieces,machines,users,settings,now=wallNow(),priorityFi
     const remaining=remainingOperationMinutes(p,op,elapsed);
     const reservation=allocate(now,remaining,cal,m.capaciteJourMin);
     const conflicts=unavailableIntervals(unavailable,m.id,op.operateurId);
+    if(relayUsers.has(op.operateurId)) for(const v of reservationsFor([op.operateurId])) conflicts.push({start:parseDate(v.startDate)+parseTime(v.startTime),end:parseDate(v.endDate)+parseTime(v.endTime)});
     if(reservation.segments.some(s=>conflicts.some(v=>parseDate(s.date)+parseTime(s.start)<v.end && v.start<parseDate(s.date)+parseTime(s.end)))) {
       const message=`${p.id} : opération en cours chevauche une indisponibilité prévue`; blockers.push(message);fatal.push(message);
     }
@@ -151,7 +158,7 @@ function createProposal({pieces,machines,users,settings,now=wallNow(),priorityFi
       continue;
     }
     const reasons=[];
-    if((p.operations||[]).some(o=>o.relaisJson && o.statut!=='Terminée')) reasons.push('relais à deux opérateurs : calcul non encore intégré');
+    if((p.operations||[]).some(o=>o.relaisJson && readRelay(o.relaisJson).length!==2 && o.statut!=='Terminée')) reasons.push('configuration du relais invalide');
     if(!p.validationDirection) reasons.push('Direction');
     if(!p.beValide&&!p.beNonRequis) reasons.push('BE');
     if(!p.chefValide) reasons.push('chef');
@@ -179,8 +186,18 @@ function createProposal({pieces,machines,users,settings,now=wallNow(),priorityFi
         ? machines.filter(m=>m.actif&&!m.enPanne&&m.type===op.machineTypeRequis)
         : [byMachine.get(op.machineId)].filter(m=>m&&m.actif&&!m.enPanne);
       if(!candidates.length||!u||!u.actif||u.role!=='operateur') { blockers.push(`${p.id} · ${op.libelle} : aucune machine disponible du type demandé ou opérateur actif manquant`);failed=true;break; }
-      const duration=remainingOperationMinutes(p,op);
-      const options=candidates.map(m=>({m,slot:allocateAvailable(Math.max(prev,busy.get(m.id)||now),duration,cal,m.capaciteJourMin,[...unavailableIntervals(unavailable,m.id,u.id),...(fixedByMachine.get(m.id)||[])])}));
+      const duration=remainingOperationMinutes(p,op), shifts=readRelay(op.relaisJson);
+      if(op.relaisJson && (shifts.length!==2 || shifts[0].operatorId!==op.operateurId || shifts.some(s=>{const v=byUser.get(s.operatorId);return !v?.actif || v.role!=='operateur';}))) {blockers.push(`${p.id} · ${op.libelle} : relais invalide ou opérateur inactif`);failed=true;break;}
+      const options=[],errors=[];
+      for(const m of candidates) try {
+        const begin=Math.max(prev,busy.get(m.id)||now);
+        if(shifts.length) options.push({m,slot:require('./relayPlanner').planRelay({start:begin,duration,settings,capacity:m.capaciteJourMin,machineId:m.id,shifts,unavailable,reservations:reservationsFor(shifts.map(s=>s.operatorId))})});
+        else {
+          const occupied=relayUsers.has(u.id)?reservationsFor([u.id]).map(x=>({start:parseDate(x.startDate)+parseTime(x.startTime),end:parseDate(x.endDate)+parseTime(x.endTime)})):[];
+          options.push({m,slot:allocateAvailable(begin,duration,cal,m.capaciteJourMin,[...unavailableIntervals(unavailable,m.id,u.id),...occupied,...(fixedByMachine.get(m.id)||[])])});
+        }
+      } catch(e) {errors.push(e.message);}
+      if(!options.length){blockers.push(`${p.id} · ${op.libelle} : ${errors[0]||'aucun créneau disponible'}`);failed=true;break;}
       options.sort((a,b)=>a.slot.end-b.slot.end || (a.m.id===op.machineId?-1:b.m.id===op.machineId?1:0) || String(a.m.id).localeCompare(String(b.m.id)));
       const {m,slot}=options[0];
       if(op.machineTypeRequis) warnings.push(`${p.id} · ${op.libelle} : ${m.nom} choisie selon le type ${op.machineTypeRequis} et la fin la plus tôt ; capacités et outillage à vérifier.`);
@@ -201,6 +218,8 @@ function findEarlierGap({proposal, piece, operationId, machines, settings, unava
   const ops=[...(piece.operations||[])].sort((a,b)=>a.ordre-b.ordre);
   const index=ops.findIndex(o=>o.id===operationId), op=ops[index];
   if(!op || op.statut!=='En attente' || op.estSousTraitance) return {error:'Seule une opération interne en attente peut être placée dans un créneau libre.'};
+  if(op.relaisJson)return {error:'Un relais ne peut pas être déplacé automatiquement : recalculez le planning.'};
+  if(proposal.operations.some(item=>item.opId!==op.id && (item.segments||[]).some(seg=>seg.operateurId===op.operateurId)))return {error:'Cet opérateur participe à un relais : recalculez le planning.'};
   if((piece.stops||[]).some(s=>s.operationId===op.id&&s.statut==='Ouvert')) return {error:'Cette opération a un blocage non résolu.'};
   const target=proposal.operations.find(x=>x.opId===op.id && !x.running);
   const machine=machines.find(m=>m.id===target?.machineId&&m.actif&&!m.enPanne);
@@ -250,6 +269,8 @@ function moveOperation({proposal,piece,operationId,machines,settings,unavailable
   const ops=[...(piece.operations||[])].sort((a,b)=>a.ordre-b.ordre);
   const index=ops.findIndex(o=>o.id===operationId), op=ops[index];
   if(!op || op.statut!=='En attente' || op.estSousTraitance || (piece.stops||[]).some(s=>s.operationId===op.id&&s.statut==='Ouvert')) return {error:'Seule une opération interne en attente et sans arrêt peut être déplacée.'};
+  if(op.relaisJson)return {error:'Un relais ne peut pas être déplacé manuellement : recalculez le planning.'};
+  if(proposal.operations.some(item=>item.opId!==op.id && (item.segments||[]).some(seg=>seg.operateurId===op.operateurId)))return {error:'Cet opérateur participe à un relais : recalculez le planning.'};
   const target=proposal.operations.find(o=>o.opId===operationId&&!o.running);
   const machine=machines.find(m=>m.id===target?.machineId&&m.actif&&!m.enPanne);
   if(!target||!machine||!target.segments?.length)return {error:'Opération non planifiable dans le brouillon.'};

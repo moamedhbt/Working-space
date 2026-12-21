@@ -23,7 +23,7 @@ export default function WorkshopCalendar({ state, draft = null, onFindGap, onRea
   }, [state]);
   const draftSegments = draft ? draft.operations.flatMap(op => op.segments.map(segment => ({ ...segment,
     opId: op.opId, pieceId: op.pieceId, nom: op.pieceNom, machineId: op.machineId,
-    operateur: state.users.find(u => u.id === op.operateurId)?.nom || 'À affecter',
+    operateur: state.users.find(u => u.id === (segment.operateurId || op.operateurId))?.nom || 'À affecter',
     libelle: op.libelle, statut: op.statut, publie: false }))) : null;
   const visibleSegments = draftSegments || data.segments;
   const running = Array.isArray(data.running) ? data.running : [];

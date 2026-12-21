@@ -62,13 +62,14 @@ router.get('/tv/board', auth, async (req,res)=>{
   const pieces=await getEnrichedPieces("WHERE p.archived=0 AND p.statut NOT IN ('Clôturé','Refusé')");
   const saved=new Map((await queryAll('SELECT * FROM planning_published_segments')).map(row=>[row.opId,row]));
   const settings=await getSettings();
+  const operatorNames=new Map((await queryAll("SELECT id,nom FROM users WHERE role='operateur'")).map(u=>[u.id,u.nom]));
   const nowParts=Object.fromEntries(new Intl.DateTimeFormat('en-GB',{timeZone:'Africa/Algiers',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(new Date()).map(x=>[x.type,x.value]));
   const now=`${nowParts.year}-${nowParts.month}-${nowParts.day} ${nowParts.hour}:${nowParts.minute}`;
   const entries=new Map(machines.map(m=>[m.id,{...m,running:[],queue:[]}])) ;
   for(const p of pieces) for(const op of p.operations||[]) {
     const m=entries.get(op.machineId);if(!m || op.estSousTraitance || op.statut==='Terminée') continue;
     const clean={operationId:op.id,ofId:p.id,piece:p.nom,operation:op.libelle,operator:op.operateur||'Non affecté',status:op.statut,quantity:op.quantiteBonne||0,totalQuantity:p.quantitePrevue||0,published:!!p.planningValide};
-    if(['En cours','En pause','Panne machine'].includes(op.statut) && (op.startedAt>0 || op.tempsReelMin>0)) {m.running.push(clean);continue;}
+    if(['En cours','En pause','Panne machine'].includes(op.statut) && (op.startedAt>0 || op.tempsReelMin>0)) {const relay=require('../services/operationRelay').readRelay(op.relaisJson);m.running.push({...clean,operator:relay.length?relay.map(s=>operatorNames.get(s.operatorId)||'Opérateur indisponible').join(' / '):clean.operator});continue;}
     if(!p.planningValide || op.statut!=='En attente')continue;
     const row=saved.get(op.id);let slots=[];
     if(row && row.fingerprint===segmentFingerprint(op)) {try {const parsed=JSON.parse(row.segmentsJson);if(Array.isArray(parsed))slots=parsed;} catch{}}
@@ -77,7 +78,7 @@ router.get('/tv/board', auth, async (req,res)=>{
     if(!slots.length)continue;
     const upcoming=slots.find(x=>`${x.date} ${x.end}`>=now);
     const slot=upcoming || slots[slots.length-1];
-    m.queue.push({...clean,plannedDate:slot.date,plannedStart:slot.start,plannedEnd:slot.end,plannedPast:!upcoming});
+    m.queue.push({...clean,operator:slot.operateurId?(operatorNames.get(slot.operateurId)||'Opérateur indisponible'):clean.operator,plannedDate:slot.date,plannedStart:slot.start,plannedEnd:slot.end,plannedPast:!upcoming});
   }
   for(const m of entries.values()) {
     m.running.sort((a,b)=>(a.status==='En cours'?-1:0)-(b.status==='En cours'?-1:0));
@@ -101,7 +102,9 @@ async function planningSnapshot() {
   };
 }
 function segmentFingerprint(op) {
-  return JSON.stringify([op.machineId,op.datePlanifiee,op.debutStr,op.finStr,op.tempsPrevuMin]);
+  const fields=[op.machineId,op.datePlanifiee,op.debutStr,op.finStr,op.tempsPrevuMin];
+  if(op.relaisJson)fields.push(op.relaisJson);
+  return JSON.stringify(fields);
 }
 async function planningHash() {
   return crypto.createHash('sha256').update(JSON.stringify(await planningSnapshot())).digest('hex');
@@ -109,7 +112,7 @@ async function planningHash() {
 async function proposalChanges(proposal, pieces) {
   const byId = new Map(pieces.flatMap(p => (p.operations || []).map(o => [o.id,{op:o,published:!!p.planningValide}])));
   const saved=new Map((await queryAll('SELECT * FROM planning_published_segments')).map(row=>[row.opId,row]));
-  const canonical=slots=>slots.map(({date,start,end})=>({date,start,end}));
+  const canonical=slots=>slots.map(({date,start,end,operateurId})=>({...{date,start,end},...(operateurId?{operateurId}:{})}));
   const range=slots=>slots.length?`${slots[0].date} ${slots[0].start} → ${slots.at(-1).date} ${slots.at(-1).end}`:'Non planifié';
   const changedRows = await Promise.all(proposal.operations.filter(o=>!o.running).map(async o=>{
     const previous=byId.get(o.opId), old=previous?.op, row=saved.get(o.opId);
@@ -166,11 +169,11 @@ async function publishedAvailabilityConflicts(items) {
   return Promise.all(items.map(async item=>{
     const start=parseDate(item.startDate)+parseTime(item.startTime),end=parseDate(item.endDate)+parseTime(item.endTime), conflicts=[];
     for(const p of pieces) for(const op of p.operations||[]) {
-      if(op.estSousTraitance || op.statut==='Terminée' || (item.resourceType==='machine'?op.machineId:op.operateurId)!==item.resourceId)continue;
+      if(op.estSousTraitance || op.statut==='Terminée' || (item.resourceType==='machine'&&op.machineId!==item.resourceId))continue;
       const row=saved.get(op.id); let slots=[];
       if(row&&row.fingerprint===segmentFingerprint(op)) { try {slots=JSON.parse(row.segmentsJson)} catch {} }
       if(!slots.length) slots=segmentsForOperation(op,await getSettings());
-      if(slots.some(s=>parseDate(s.date)+parseTime(s.start)<end && start<parseDate(s.date)+parseTime(s.end))) conflicts.push({pieceId:p.id,opId:op.id,libelle:op.libelle});
+      if(slots.some(s=>(item.resourceType==='machine'||(s.operateurId||op.operateurId)===item.resourceId)&&parseDate(s.date)+parseTime(s.start)<end && start<parseDate(s.date)+parseTime(s.end))) conflicts.push({pieceId:p.id,opId:op.id,libelle:op.libelle});
     }
     return {...item,conflicts};
   }));
@@ -253,6 +256,7 @@ async function makeOperationProposal(user, input) {
   if(typeof operationId!=='string'||typeof operateurId!=='string') return {error:'Opération et opérateur requis.'};
   const op=await queryOne('SELECT * FROM operations WHERE id=?',[operationId]);
   if(!op || op.statut!=='En attente' || op.estSousTraitance) return {error:'Seule une opération interne en attente peut être proposée.'};
+  if(op.relaisJson)return {error:'Modifiez les horaires ou les opérateurs dans le relais avant de recalculer le planning.'};
   const piece=await queryOne('SELECT * FROM pieces WHERE id=?',[op.pieceId]);
   if(!piece || ['Clôturé','Refusé'].includes(piece.statut)) return {error:'OF indisponible.'};
   if(!await queryOne("SELECT id FROM users WHERE id=? AND role='operateur' AND actif=1",[operateurId])) return {error:'Opérateur actif requis.'};
@@ -769,6 +773,7 @@ router.get('/planning/calendar', auth, requireRole('directeur', 'chef'), async (
       etape:s.etape||'',operateurs:s.indicationsoperateurs||'',delaiEstime:s.delaiestime||'',version:Number(s.updatedAtMs),operationLieeId:s.operationLieeId||null,quantiteLiee:s.quantiteLiee==null?null:Number(s.quantiteLiee),operations:(p.operations||[]).filter(o=>!o.estSousTraitance&&['En attente','En pause','En cours'].includes(o.statut)).map(o=>({id:o.id,libelle:o.libelle,statut:o.statut,quantiteBonne:Number(o.quantiteBonne)||0}))};
   });
   const publishedSegments = new Map((await queryAll('SELECT * FROM planning_published_segments')).map(row => [row.opId,row]));
+  const operatorNames=new Map((await queryAll("SELECT id,nom FROM users WHERE role='operateur'")).map(u=>[u.id,u.nom]));
   let unscheduled = 0;
   for (const p of pieces) for (const op of p.operations || []) {
     if (op.estSousTraitance || op.statut === 'Terminée') continue;
@@ -780,7 +785,7 @@ router.get('/planning/calendar', auth, requireRole('directeur', 'chef'), async (
     if (!slots.length) slots = segmentsForOperation(op, settings);
     if (!slots.length) { unscheduled++; continue; }
     for (const slot of slots) segments.push({ ...slot, opId: op.id, pieceId: p.id, nom: p.nom,
-      machineId: op.machineId, operateur: op.operateur, libelle: op.libelle,
+      machineId: op.machineId, operateur: slot.operateurId ? (operatorNames.get(slot.operateurId)||'Opérateur indisponible') : op.operateur, libelle: op.libelle,
       statut: op.statut, urgence: p.urgence, publie: p.planningValide });
   }
   res.json({ segments, running, declarations, unscheduled, settings });
