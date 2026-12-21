@@ -266,6 +266,14 @@ Retourne STRICTEMENT un JSON valide (aucun texte hors JSON) respectant ce schém
 ${REPLICAD_API_DOC}`;
 };
 
+// Les fournisseurs compatibles OpenAI peuvent renvoyer une chaîne ou des
+// fragments de contenu. Ne jamais exposer reasoning_content comme une réponse.
+function finalMessageText(content) {
+  if(typeof content==='string')return content;
+  if(!Array.isArray(content))return '';
+  return content.filter(part=>part && ['text','output_text'].includes(part.type) && typeof part.text==='string').map(part=>part.text).join('\n');
+}
+
 function extractJsonFromText(txt) {
   if (!txt) return null;
   let trimmed = String(txt).trim();
@@ -572,7 +580,7 @@ async function callConfiguredAiRaw({ promptText, buffer = null, mimeType = 'imag
   if (!attempt.ok) throw new Error(friendlyAiError(attempt.json?.error?.message || `${provider} HTTP ${attempt.status}`, model, provider));
   const choice0 = attempt.json?.choices?.[0] || {};
   const msgObj = choice0.message || {};
-  const txt = msgObj.content || '';
+  const txt = finalMessageText(msgObj.content);
   return { provider, model, text: txt, finishReason: choice0.finish_reason || '', reasoning: msgObj.reasoning_content || '', data: expectJson ? extractJsonFromText(txt) : null };
 }
 
@@ -687,12 +695,13 @@ async function testAiConnection(overrideConfig = null) {
   } catch (e) {
     return { ok: false, provider: cfg.resolvedProvider, model: cfg.model || '', error: String(e.message || e) };
   }
+  if(typeof resp?.text!=='string'||!resp.text.trim()) return {ok:false,provider:cfg.resolvedProvider,model:cfg.model||'',latencyMs:Date.now()-started,error:'Le fournisseur a répondu sans texte exploitable.'};
   return {
     ok: true,
     provider: resp.provider,
     model: resp.model,
     latencyMs: Date.now() - started,
-    reply: String(resp.text || '').slice(0, 140)
+    reply: resp.text.slice(0, 140)
   };
 }
 

@@ -37,6 +37,8 @@ const {mayOperate,readRelay}=require('../src/services/operationRelay');
  async function action(token,action,body={}){return fetch(base+`/api/operations/relay-op/${action}`,{method:'POST',headers:{Authorization:`Bearer ${token}`,'Content-Type':'application/json'},body:JSON.stringify(body)})}
  assert.equal((await action(thirdToken,'start')).status,403);
  const startBySecond=await action(secondToken,'start');assert.equal(startBySecond.status,200,await startBySecond.clone().text());
+ const activeResponse=await fetch(base+'/api/planning/drafts',{method:'POST',headers:hdr,body:'{}'});assert.equal(activeResponse.status,201,await activeResponse.clone().text());const activeDraft=await activeResponse.json();assert.equal(activeDraft.fatal.length,0,JSON.stringify(activeDraft.fatal));const active=activeDraft.operations.find(x=>x.opId==='relay-op');assert(active?.running);assert.equal(active.runningRelayIds.length,2);
+ const activePublish=await fetch(base+`/api/planning/drafts/${activeDraft.id}/publish`,{method:'POST',headers:hdr,body:'{}'});assert.equal(activePublish.status,200,await activePublish.clone().text());console.log('✅ Recalcul et publication isolée pendant le relais en cours');
  assert.equal((await action(secondToken,'pause')).status,200);
  assert.equal((await action(secondToken,'progress',{quantiteBonne:1})).status,200);
  assert.equal(Number((await sql.query("SELECT quantitebonne FROM operations WHERE id='relay-op'")).rows[0].quantitebonne),1);

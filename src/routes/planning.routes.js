@@ -407,7 +407,17 @@ router.post('/direction/assistant',auth,requireRole('directeur'),async(req,res,n
     if(!response)return res.status(503).json({error:'Fournisseur IA indisponible pendant la recherche.'});
     if(response.data)response.data.action='none';
   }
-  if(typeof response.data?.answer!=='string'||!response.data.answer.trim())return res.status(502).json({error:'Je n’ai pas pu répondre. Réessayez.'});
+  // Certains fournisseurs répondent en texte brut malgré la demande JSON.
+  // Une réponse purement textuelle peut être affichée, mais ne peut JAMAIS
+  // déclencher d'outil ni servir de confirmation. Les JSON tronqués, blocs de
+  // code et traces de raisonnement ne sont pas transformés en réponse.
+  let unstructured=false;
+  if(typeof response.data?.answer!=='string'||!response.data.answer.trim()){
+    const text=typeof response.text==='string'?response.text.trim():'';
+    const plain=!response.data && text && text.length<=12000 && !/[{}]/.test(text) && !/^\s*\[/.test(text) && !/```|<\/?think(?:ing)?>/i.test(text);
+    if(!plain)return res.status(502).json({error:'Le fournisseur IA n’a pas renvoyé de réponse exploitable. Réessayez ou vérifiez sa configuration.'});
+    response.data={answer:`Réponse en lecture seule : aucune action n’a été préparée ou effectuée.\n\n${text}`,action:'none'};unstructured=true;
+  }
   const data=response.data;let proposal=null,actionError='',approval=null,instruction=null,purchase=null,ofPriority=null,suivi=null,newOf=null;
   if(data.action==='create_of'){
     if(typeof data.travailDejaCommence!=='boolean')actionError='Précisez si la commande a déjà commencé et les quantités connues.';
@@ -466,7 +476,7 @@ router.post('/direction/assistant',auth,requireRole('directeur'),async(req,res,n
     try { await directionConversations.save(req.user.id,conversationId,question,data.answer.slice(0,6000)); conversationSaved=true; }
     catch(error){ console.error('Historique Direction non enregistré :',error.message); conversationSaved=false; }
   }
-  res.json({conversationSaved,answer:data.answer.slice(0,6000),model:response.model,provider:response.provider,limited:context.limited,generatedAt:context.generatedAt,sourceDetails,toolCoverage,proposal,approval,instruction,purchase,ofPriority,suivi,newOf,actionError,pieceIds,machineIds});
+  res.json({conversationSaved,unstructured,answer:data.answer.slice(0,6000),model:response.model,provider:response.provider,limited:context.limited,generatedAt:context.generatedAt,sourceDetails,toolCoverage,proposal,approval,instruction,purchase,ofPriority,suivi,newOf,actionError,pieceIds,machineIds});
  }catch(err){next(err)}
 });
 

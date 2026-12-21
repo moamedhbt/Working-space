@@ -2,9 +2,9 @@
 const assert=require('assert');
 const db=require.resolve('../src/db/database');
 const usage=require.resolve('../src/services/aiUsage');
-let sent;
+let sent,contentMode='string';
 require.cache[db]={id:db,filename:db,loaded:true,exports:{getAiSettings:async()=>({}),getAiProfileById:async()=>null,queryAll:async()=>[]}};
-require.cache[usage]={id:usage,filename:usage,loaded:true,exports:{trackedFetch:async(url,options,provider)=>{sent=JSON.parse(options.body);let body;if(provider==='gemini')body={candidates:[{content:{parts:[{text:'{"answer":"ok","action":"none"}'}]}}]};else if(provider==='anthropic')body={content:[{type:'text',text:'{"answer":"ok","action":"none"}'}]};else body={choices:[{message:{content:'{"answer":"ok","action":"none"}'}}]};return new Response(JSON.stringify(body),{status:200,headers:{'Content-Type':'application/json'}})}}};
+require.cache[usage]={id:usage,filename:usage,loaded:true,exports:{trackedFetch:async(url,options,provider)=>{sent=JSON.parse(options.body);let body;if(provider==='gemini')body={candidates:[{content:{parts:[{text:'{"answer":"ok","action":"none"}'}]}}]};else if(provider==='anthropic')body={content:[{type:'text',text:'{"answer":"ok","action":"none"}'}]};else body={choices:[{message:{content:contentMode==='parts'?[{type:'text',text:'{"answer":"ok","action":"none"}'}]:contentMode==='reasoning'?[{type:'reasoning',text:'secret reasoning'}]:'{"answer":"ok","action":"none"}',reasoning_content:'not a user-facing answer'}}]};return new Response(JSON.stringify(body),{status:200,headers:{'Content-Type':'application/json'}})}}};
 const {callConfiguredAiRaw}=require('../src/services/planAnalyzer');
 (async()=>{
  const history=[{role:'user',text:'Le tour est-il libre ?'},{role:'assistant',text:'Oui, le tour est libre.'}];
@@ -21,4 +21,8 @@ const {callConfiguredAiRaw}=require('../src/services/planAnalyzer');
   else assert.equal(sent.messages[0].content[0].text,'Ancien appel');
   console.log(provider+': conversation et compatibilité ancienne OK');
  }
+ const conf={provider:'openrouter',apiKey:'cle-test',model:'modele-test'};
+ contentMode='parts';let parts=await callConfiguredAiRaw({promptText:'test',overrideConfig:conf});assert.equal(parts.data.answer,'ok');
+ contentMode='reasoning';let hidden=await callConfiguredAiRaw({promptText:'test',overrideConfig:conf});assert.equal(hidden.text,'');assert.equal(hidden.data,null);
+ console.log('Contenus fragmentés et raisonnement interne : OK');
 })().catch(e=>{console.error(e);process.exitCode=1});

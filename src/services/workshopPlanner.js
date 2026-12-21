@@ -97,14 +97,30 @@ function createProposal({pieces,machines,users,settings,now=wallNow(),priorityFi
   // Les OF concernés par un relais sont recalculés ensemble pour contrôler les
   // disponibilités des opérateurs ; ne pas figer des créneaux mono-opérateur.
   if(relayUsers.size && preservedSegments){preservedSegments=null;warnings.push('Relais : recalcul complet nécessaire pour vérifier les disponibilités opérateurs.');}
-  const reservationsFor=ids=>operations.flatMap(item=>(item.segments||[]).filter(s=>ids.includes(s.operateurId||item.operateurId)).map(s=>({resourceType:'operator',resourceId:s.operateurId||item.operateurId,startDate:s.date,startTime:s.start,endDate:s.date,endTime:s.end})));
-  // Reserve running machines from now until their conservatively estimated end.
-  for(const p of all) for(const op of p.operations||[]) if(op.statut==='En cours' && op.machineId) {
-    if(op.relaisJson){const message=`${p.id} : relais en cours à vérifier avant publication`;blockers.push(message);fatal.push(message);blockedPieceIds.add(p.id);continue;}
+  const reservationsFor=ids=>operations.flatMap(item=>item.runningRelayIds
+    ? item.runningRelayIds.filter(id=>ids.includes(id)).map(id=>({resourceType:'operator',resourceId:id,startDate:ymd(item.reservationStart),startTime:hm(item.reservationStart),endDate:ymd(item.reservationEnd),endTime:hm(item.reservationEnd)}))
+    : (item.segments||[]).filter(s=>ids.includes(s.operateurId||item.operateurId)).map(s=>({resourceType:'operator',resourceId:s.operateurId||item.operateurId,startDate:s.date,startTime:s.start,endDate:s.date,endTime:s.end})));
+  // Les relais réellement en cours réservent conservativement la machine et les
+  // deux personnes jusqu'à la fin estimée : on ne sait pas qui est présent.
+  for(const p of all) for(const op of p.operations||[]) if(op.statut==='En cours') {
     const m=byMachine.get(op.machineId);
     if(!m) { const message=`${p.id} : machine de l'opération en cours introuvable`; blockers.push(message); fatal.push(message); blockedPieceIds.add(p.id); continue; }
     const elapsed=op.startedAt>0?Math.max(0,Math.floor((Date.now()-op.startedAt)/60000)):0;
     const remaining=remainingOperationMinutes(p,op,elapsed);
+    const shifts=readRelay(op.relaisJson);
+    if(op.relaisJson){
+      if(shifts.length!==2 || shifts[0].operatorId!==op.operateurId || shifts.some(s=>{const v=byUser.get(s.operatorId);return !v?.actif || v.role!=='operateur';})) {const message=`${p.id} : relais en cours invalide ou opérateur inactif`;blockers.push(message);fatal.push(message);blockedPieceIds.add(p.id);continue;}
+      let reservation;
+      try {reservation=require('./relayPlanner').planRelay({start:now,duration:remaining,settings,capacity:m.capaciteJourMin,machineId:m.id,shifts,unavailable});}
+      catch(e){const message=`${p.id} : relais en cours non calculable : ${e.message}`;blockers.push(message);fatal.push(message);blockedPieceIds.add(p.id);continue;}
+      const concurrent=reservationsFor(shifts.map(s=>s.operatorId)).some(v=>parseDate(v.startDate)+parseTime(v.startTime)<reservation.end && now<parseDate(v.endDate)+parseTime(v.endTime));
+      const machineUnavailable=unavailableIntervals(unavailable,m.id,null).some(v=>v.start<reservation.end && now<v.end);
+      if(concurrent||machineUnavailable||busy.has(m.id)){const message=`${p.id} : relais en cours en conflit avec une ressource`;blockers.push(message);fatal.push(message);}
+      busy.set(m.id,Math.max(busy.get(m.id)||now,reservation.end));
+      operations.push({opId:op.id,pieceId:p.id,machineId:m.id,operateurId:op.operateurId,libelle:op.libelle,pieceNom:p.nom,statut:op.statut,segments:reservation.segments,running:true,runningRelayIds:shifts.map(s=>s.operatorId),reservationStart:now,reservationEnd:reservation.end});
+      warnings.push(`${p.id} : relais en cours estimé ; les deux opérateurs et la machine sont réservés prudemment jusqu’à sa fin. Présence réelle à vérifier.`);
+      continue;
+    }
     const reservation=allocate(now,remaining,cal,m.capaciteJourMin);
     const conflicts=unavailableIntervals(unavailable,m.id,op.operateurId);
     if(relayUsers.has(op.operateurId)) for(const v of reservationsFor([op.operateurId])) conflicts.push({start:parseDate(v.startDate)+parseTime(v.startTime),end:parseDate(v.endDate)+parseTime(v.endTime)});
