@@ -23,6 +23,8 @@ export default function DeclaredProgressLink({declaration:d,onChanged}) {
       <select aria-label={`Étape pour ${d.nom}`} value={operationId} onChange={e=>setOperationId(e.target.value)} className="block w-full mt-1 p-2 rounded bg-slate-900 border border-slate-700"><option value="">Choisir une étape</option>{(d.operations||[]).map(o=><option key={o.id} value={o.id}>{o.libelle} · {o.statut} · {o.quantiteBonne} déjà enregistrées</option>)}</select></label>
       <button type="button" disabled={!op||busy} onClick={link} className="px-3 py-2 rounded bg-cyan-600 text-white font-semibold disabled:opacity-40">Lier les {d.usinees} pièces à cette étape</button>
       <p className="text-slate-400">Vérifiez que ces pièces concernent exactement cette étape. Cette liaison ne démarre pas la machine.</p></> : <p className="text-slate-400">Aucune quantité usinée positive à lier.</p>}
+    {d.operationLieeId&&op&&d.usinees>d.quantiteLiee&&<button type="button" disabled={busy} onClick={link} className="px-3 py-2 rounded bg-cyan-600 text-white font-semibold disabled:opacity-40">Actualiser à {d.usinees} pièces</button>}
+    {d.operationLieeId&&op&&d.usinees<d.quantiteLiee&&<p className="text-amber-300">La déclaration est inférieure à la quantité liée : vérifiez manuellement avant toute correction.</p>}
     {d.operationLieeId&&op&&op.statut!=='En cours'&&<button type="button" disabled={busy} onClick={start} className="px-3 py-2 rounded border border-emerald-500 text-emerald-300 disabled:opacity-40">Démarrer cette étape</button>}
     {message&&<p role="status" className="text-amber-200">{message}</p>}
   </div>;
