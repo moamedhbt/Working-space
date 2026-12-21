@@ -318,6 +318,9 @@ try {for(let i=0;i<100;i++){try{if((await fetch(base+'/api/tv')).ok)break;}catch
  assert.equal((await req(`/api/operations/${opA}/consigne`,'PUT',{consigne:'Contrôler la pièce en cours'},d)).status,200);
  assert.equal((await req(`/api/operations/${opB}/start`,'POST',{},u)).status,200);
  assert.equal((await req(`/api/operations/${opA}`,'PUT',{machineId:'m2'},d)).status,409);
+ // Deux opérations déjà en cours pour la même personne bloquent désormais la publication.
+ const conflictDraft=await req('/api/planning/drafts','POST',{},d);assert(conflictDraft.data.fatal.length>0);
+ assert.equal((await req(`/api/operations/${opB}/pause`,'POST',{},u)).status,200);
  // A requested machine type is stored and automatically assigned only in the draft.
  const third=await req('/api/machines','POST',{nom:'Tour libre',type:'Tournage CNC'},d);assert.equal(third.status,201);
  const autoPiece=await req('/api/pieces','POST',{nom:'Sélection type',chuteDispo:true,machineId:'m1',operateurId:'u4',tempsPrevuMin:60},d);assert.equal(autoPiece.status,201);
@@ -331,7 +334,7 @@ try {for(let i=0;i<100;i++){try{if((await fetch(base+'/api/tv')).ok)break;}catch
  const autoDraft=await req('/api/planning/drafts','POST',{},d);assert.equal(autoDraft.status,201);
  const selected=autoDraft.data.operations.find(o=>o.opId===autoOp);assert(selected);assert.notEqual(selected.machineId,'m1');
  st=await req('/api/state','GET',null,d);assert.equal(st.data.pieces.find(p=>p.id===autoPiece.data.id).operations[0].machineId,'m1');
- assert.equal((await req(`/api/planning/drafts/${autoDraft.data.id}/publish`,'POST',{},d)).status,200);
+ {const pub=await req(`/api/planning/drafts/${autoDraft.data.id}/publish`,'POST',{},d);assert.equal(pub.status,200,JSON.stringify(pub.data));}
  st=await req('/api/state','GET',null,d);assert.equal(st.data.pieces.find(p=>p.id===autoPiece.data.id).operations[0].machineId,selected.machineId);
  console.log('✅ Test intégration brouillon, droits, concurrence et publication réussi');
 } catch(e){console.error(e);process.exitCode=1;} finally{try{if(sql)await sql.end()}catch{}; try{proc.kill()}catch{}; try{await dropTestDb(testDb&&testDb.name)}catch{}; fs.rmSync(uploadDir,{recursive:true,force:true});}})();

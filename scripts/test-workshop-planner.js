@@ -14,8 +14,8 @@ const get=id=>result.operations.find(o=>o.opId===id);
 assert.strictEqual(get('a1').segments.length,2);
 assert.strictEqual(get('b1').segments[0].date,'2026-11-23');
 assert.strictEqual(get('b1').segments[0].start,'09:00');
-assert.strictEqual(get('a2').segments[0].start,'09:00');
-assert.strictEqual(get('b2').segments[0].start,'10:00'); // no overlap on machine B
+assert.strictEqual(get('a2').segments[0].start,'10:00');
+assert.strictEqual(get('b2').segments[0].start,'11:00'); // no overlap on machine B
 assert.equal(result.blockers.length,0);
 const blocked=createProposal({pieces:[{...piece('p',[op('o','a',60)]),beValide:false}],machines,users,settings,now});
 assert.equal(blocked.operations.length,0); assert.equal(blocked.blockers.length,1);
@@ -24,7 +24,7 @@ assert(!failed.operations.some(x=>x.pieceId==='p'));assert.equal(failed.operatio
 const outsourced=piece('s',[op('first','a',60),{id:'sub',ordre:20,estSousTraitance:true,statut:'En attente',libelle:'Traitement',dateEnvoi:'2026-11-22',dateRetourPrevue:'2026-11-24'},op('last','a',60,30)]);
 assert(createProposal({pieces:[outsourced],machines,users,settings,now}).blockers.length); // send date precedes first operation
 const par=createProposal({pieces:[piece('x',[op('x','a',60)]),piece('y',[op('y','b',60)])],machines,users,settings,now});
-assert.equal(par.operations[0].segments[0].start,par.operations[1].segments[0].start); // same operator on two machines allowed
+assert.equal(par.operations[0].segments[0].end,par.operations[1].segments[0].start); // un opérateur ne peut occuper deux machines
 console.log('✅ Tests du moteur de proposition atelier réussis');
 const {findEarlierGap}=require('../src/services/workshopPlanner');
 const gapPiece=piece('gap',[op('gap-op','b',30)]);
@@ -55,8 +55,8 @@ const typedMachines=[{...machines[0],type:'CNC'}, {...machines[1],type:'CNC'}, {
 const occupied=piece('occupied',[op('busy-a','a',240)]);
 const typedOp={...op('auto','a',60),machineTypeRequis:'CNC'};
 const autoPlan=createProposal({pieces:[occupied,piece('auto-p',[typedOp])],machines:typedMachines,users,settings,now});
-assert.equal(autoPlan.operations.find(x=>x.opId==='auto').machineId,'b');
-assert.equal(autoPlan.operations.find(x=>x.opId==='auto').segments[0].start,'08:00');
+assert.equal(autoPlan.operations.find(x=>x.opId==='auto').machineId,'a');
+assert.equal(autoPlan.operations.find(x=>x.opId==='auto').segments[0].start,'12:00');
 const broken=createProposal({pieces:[piece('auto-p',[typedOp])],machines:typedMachines.map(m=>m.id==='a'?{...m,enPanne:1}:m),users,settings,now});
 assert.equal(broken.operations[0].machineId,'b');
 const noType=createProposal({pieces:[piece('auto-p',[{...typedOp,machineTypeRequis:'INCONNU'}])],machines:typedMachines,users,settings,now});

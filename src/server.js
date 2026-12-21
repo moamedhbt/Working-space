@@ -31,7 +31,7 @@ app.use('/uploads', (req, res, next) => {
 // Serve OpenCASCADE WASM gzip-compressed (7.3 MB instead of 22.9 MB!) with immutable cache headers
 let cachedWasmGzPath = null;
 app.get('/occt/replicad_single.wasm', (req, res) => {
-  const wasmPath = path.join(__dirname, '../client/node_modules/replicad-opencascadejs/dist/replicad_single.wasm');
+  const wasmPath = require.resolve('replicad-opencascadejs/wasm');
   if (!fs.existsSync(wasmPath)) {
     return res.status(404).send('OCCT WASM not installed locally');
   }

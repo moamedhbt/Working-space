@@ -101,6 +101,23 @@ async function cascadeShortfallAfterFinish(pieceId, finishedOp, qBonne) {
   return { shortfall, next: nextOp, newPlanned, nextQty: Math.max(0, Number(qBonne) || 0) };
 }
 
+// Les quantités sont cumulées. Une pièce bonne ne peut dépasser la quantité
+// attendue de cette étape (qui peut être inférieure à celle de l'OF après rebut).
+function checkedOperationQuantities(op,piece,goodInput,rejectInput) {
+  const read=v=>{
+    if(typeof v==='string' && /^\d+$/.test(v.trim()))v=Number(v.trim());
+    return typeof v==='number' && Number.isSafeInteger(v) && v>=0 && v<=1000000?v:null;
+  };
+  const good=read(goodInput),reject=read(rejectInput);
+  const expected=Number(op.quantiteAttendue)>0?Number(op.quantiteAttendue):Number(piece.quantitePrevue);
+  if(good===null || reject===null)return {error:'Les quantités doivent être des entiers positifs ou nuls.'};
+  if(!Number.isSafeInteger(expected)||expected<=0)return {error:'Quantité attendue de l’étape indisponible.'};
+  if(good>expected)return {error:`La quantité de pièces bonnes dépasse les ${expected} pièces attendues à cette étape.`};
+  // Les rebuts peuvent dépasser le solde théorique si des pièces supplémentaires
+  // ont été engagées ; ne pas inventer une règle de stock non renseignée.
+  return {good,reject};
+}
+
 async function runOperationAction(op, piece, action, body, reqUser) {
   const b = body || {};
   const canOperate = mayOperate(op,reqUser);
@@ -201,8 +218,9 @@ async function runOperationAction(op, piece, action, body, reqUser) {
   }
 
   if (action === 'progress') {
-    const qBonne = Math.max(0, parseInt(b.quantiteBonne ?? op.quantiteBonne ?? 0, 10) || 0);
-    const qRebut = Math.max(0, parseInt(b.quantiteRebut ?? op.quantiteRebut ?? 0, 10) || 0);
+    const quantities=checkedOperationQuantities(op,piece,b.quantiteBonne ?? op.quantiteBonne ?? 0,b.quantiteRebut ?? op.quantiteRebut ?? 0);
+    if(quantities.error)return {status:400,error:quantities.error};
+    const qBonne=quantities.good,qRebut=quantities.reject;
     const motifRebut = b.motifRebut !== undefined ? String(b.motifRebut).trim() : (op.motifRebut || '');
     await transaction(async () => {
       await runSql(
@@ -226,11 +244,10 @@ async function runOperationAction(op, piece, action, body, reqUser) {
     const addMin = op.statut === 'En cours' ? elapsedSegment : 0;
     const newTotal = (op.tempsReelMin || 0) + addMin;
     const finalMins = newTotal > 0 ? newTotal : Math.max(1, op.tempsPrevuMin || 1);
-    const qBonne = Math.max(
-      0,
-      parseInt(b.quantiteBonne ?? b.quantiteRealisee ?? piece.quantitePrevue, 10) || 0
-    );
-    const qRebut = Math.max(0, parseInt(b.quantiteRebut ?? 0, 10) || 0);
+    const expected=Number(op.quantiteAttendue)>0?Number(op.quantiteAttendue):Number(piece.quantitePrevue);
+    const quantities=checkedOperationQuantities(op,piece,b.quantiteBonne ?? b.quantiteRealisee ?? expected,b.quantiteRebut ?? 0);
+    if(quantities.error)return {status:400,error:quantities.error};
+    const qBonne=quantities.good,qRebut=quantities.reject;
     const motifRebut = (b.motifRebut || '').trim();
     const photoFin = b.photoUrl || op.photoFin || 'ok';
     // Coût de sous-traitance (DZD) : facultatif, saisi au retour de la pièce.

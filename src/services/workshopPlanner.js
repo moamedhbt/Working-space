@@ -32,38 +32,46 @@ function nextOpening(t, cal) {
   }
   throw new Error('Aucun jour ouvré trouvé');
 }
-function allocate(t, duration, cal, dailyCapacity) {
-  if(!Number.isFinite(duration)||duration<=0||duration>2000000) throw new Error('Durée invalide');
-  let cursor=nextOpening(t,cal), remaining=Math.ceil(duration), segments=[];
-  const dayLength=Math.min(cal.end-cal.start, Math.max(1,Number(dailyCapacity)||cal.end-cal.start));
-  while(remaining>0) {
-    if(segments.length>3700) throw new Error('Horizon de planning dépassé');
-    let day=Math.floor(cursor/DAY)*DAY;
-    const end=day+cal.start+dayLength;
-    if(cursor>=end) { cursor=nextOpening(day+DAY,cal); continue; }
-    const n=Math.min(remaining,end-cursor);
-    segments.push({date:ymd(cursor),start:hm(cursor),end:hm(cursor+n),minutes:n});
-    remaining-=n; cursor+=n;
-    if(remaining>0) cursor=nextOpening(day+DAY,cal);
-  }
-  return {segments,end:cursor};
+function allocate(t,duration,cal,dailyCapacity) {
+  return allocateAvailable(t,duration,cal,dailyCapacity,[]);
 }
 function unavailableIntervals(unavailable, machineId, operatorId) {
   return (unavailable||[]).filter(v=>(v.resourceType==='machine'&&v.resourceId===machineId)||(v.resourceType==='operator'&&v.resourceId===operatorId))
     .map(v=>({start:parseDate(v.startDate)+parseTime(v.startTime),end:parseDate(v.endDate)+parseTime(v.endTime)}))
     .sort((a,b)=>a.start-b.start);
 }
-function allocateAvailable(t,duration,cal,capacity,intervals) {
+function allocateSlots(t,duration,cal,capacity,intervals,dailyUsage={}) {
+  if(!Number.isFinite(duration)||duration<=0||duration>2000000)throw new Error('Durée invalide');
+  const limit=Math.min(cal.end-cal.start,Math.max(1,Number(capacity)||cal.end-cal.start));
+  let cursor=nextOpening(t,cal),left=Math.ceil(duration),segments=[];
+  for(let days=0;left>0 && days<3700;days++) {
+    const day=Math.floor(cursor/DAY)*DAY, date=ymd(day);
+    let used=Math.max(0,Number(dailyUsage[date])||0),end=day+cal.end;
+    while(cursor<end && used<limit && left>0) {
+      const overlap=intervals.filter(x=>x.start<=cursor && cursor<x.end).sort((a,b)=>b.end-a.end)[0];
+      if(overlap){cursor=overlap.end;continue;}
+      const next=intervals.filter(x=>x.start>cursor && x.start<end).sort((a,b)=>a.start-b.start)[0];
+      const stop=Math.min(end,next?next.start:end,cursor+left,cursor+limit-used);
+      if(stop<=cursor)break;
+      segments.push({date,start:hm(cursor),end:hm(stop),minutes:stop-cursor});
+      left-=stop-cursor;used+=stop-cursor;cursor=stop;
+    }
+    if(left>0)cursor=nextOpening(day+DAY,cal);
+  }
+  if(left>0)throw new Error('Horizon de planning dépassé');
+  return {segments,end:cursor};
+}
+function allocateAvailable(t,duration,cal,capacity,intervals,dailyUsage={}) {
   let cursor=t;
   for(let i=0;i<5000;i++) {
-    const allocation=allocate(cursor,duration,cal,capacity);
-    let hit=null;
-    for(const s of allocation.segments) {
+    const slot=allocateSlots(cursor,duration,cal,capacity,[],dailyUsage);
+    let hit;
+    for(const s of slot.segments) {
       const a=parseDate(s.date)+parseTime(s.start),b=parseDate(s.date)+parseTime(s.end);
-      hit=intervals.find(x=>a<x.end && x.start<b);
+      hit=intervals.find(x=>a<x.end&&x.start<b);
       if(hit)break;
     }
-    if(!hit)return allocation;
+    if(!hit)return slot;
     cursor=Math.max(cursor+1,hit.end);
   }
   throw new Error('Trop d’indisponibilités pour calculer un créneau');
@@ -123,7 +131,7 @@ function createProposal({pieces,machines,users,settings,now=wallNow(),priorityFi
     }
     const reservation=allocate(now,remaining,cal,m.capaciteJourMin);
     const conflicts=unavailableIntervals(unavailable,m.id,op.operateurId);
-    if(relayUsers.has(op.operateurId)) for(const v of reservationsFor([op.operateurId])) conflicts.push({start:parseDate(v.startDate)+parseTime(v.startTime),end:parseDate(v.endDate)+parseTime(v.endTime)});
+    for(const v of reservationsFor([op.operateurId])) conflicts.push({start:parseDate(v.startDate)+parseTime(v.startTime),end:parseDate(v.endDate)+parseTime(v.endTime)});
     if(reservation.segments.some(s=>conflicts.some(v=>parseDate(s.date)+parseTime(s.start)<v.end && v.start<parseDate(s.date)+parseTime(s.end)))) {
       const message=`${p.id} : opération en cours chevauche une indisponibilité prévue`; blockers.push(message);fatal.push(message);
     }
@@ -136,7 +144,7 @@ function createProposal({pieces,machines,users,settings,now=wallNow(),priorityFi
   all.sort((a,b)=>(a.id===priorityFirst?-1:b.id===priorityFirst?1:0)||(rank[a.urgence]??3)-(rank[b.urgence]??3)||(a.delai||'9999').localeCompare(b.delai||'9999')||(a.ordrePlanning||0)-(b.ordrePlanning||0));
   // Preserve complete, valid published OFs before scheduling affected work. A partial
   // OF is never frozen: its precedence might be broken after a disruption.
-  const fixedPieces=new Map(), fixedByMachine=new Map();
+  const fixedPieces=new Map(), fixedByMachine=new Map(), fixedByOperator=new Map();
   if (preservedSegments) {
     for (const p of all) {
       if (!p.planningValide || p.id===priorityFirst || !p.validationDirection || (!p.beValide&&!p.beNonRequis) || !p.chefValide || (!p.chuteDispo&&!p.achatFait)) continue;
@@ -151,9 +159,9 @@ function createProposal({pieces,machines,users,settings,now=wallNow(),priorityFi
           for(const s of seg) {
             const a=parseDate(s.date)+parseTime(s.start),b=parseDate(s.date)+parseTime(s.end), day=parseDate(s.date);
             if(b<=a || a<prior || a<previousEnd || !cal.days.has(new Date(day*60000).getUTCDay()) || a<day+cal.start || b>day+cal.start+Math.min(cal.end-cal.start,Number(m.capaciteJourMin)||cal.end-cal.start)) {valid=false;break;}
-            const collisions=[...unavailableIntervals(unavailable,m.id,u.id),...(fixedByMachine.get(m.id)||[]),...local.filter(x=>x.machineId===m.id)];
+            const collisions=[...unavailableIntervals(unavailable,m.id,u.id),...(fixedByMachine.get(m.id)||[]),...(fixedByOperator.get(u.id)||[]),...reservationsFor([u.id]).map(x=>({start:parseDate(x.startDate)+parseTime(x.startTime),end:parseDate(x.endDate)+parseTime(x.endTime)})),...local.filter(x=>x.machineId===m.id||x.operatorId===u.id)];
             if ((busy.get(m.id)||0)>a || collisions.some(x=>a<x.end&&x.start<b)) {valid=false;break;}
-            local.push({machineId:m.id,start:a,end:b}); total+=b-a;previousEnd=b;
+            local.push({machineId:m.id,operatorId:u.id,start:a,end:b}); total+=b-a;previousEnd=b;
           }
         } catch {valid=false;}
         if(!valid || total!==remainingOperationMinutes(p,op)) {valid=false;break;}
@@ -162,10 +170,19 @@ function createProposal({pieces,machines,users,settings,now=wallNow(),priorityFi
       }
       if(valid) {
         fixedPieces.set(p.id,entries);
-        for(const x of local) {if(!fixedByMachine.has(x.machineId))fixedByMachine.set(x.machineId,[]);fixedByMachine.get(x.machineId).push(x);}
+        for(const x of local) {if(!fixedByMachine.has(x.machineId))fixedByMachine.set(x.machineId,[]);fixedByMachine.get(x.machineId).push(x);if(!fixedByOperator.has(x.operatorId))fixedByOperator.set(x.operatorId,[]);fixedByOperator.get(x.operatorId).push(x);}
       }
     }
   }
+  // Les segments figés sont réservés même si leur OF est parcouru plus tard.
+  const machineUsage=id=>{
+    const usage={};
+    const add=s=>{usage[s.date]=(usage[s.date]||0)+(Number(s.minutes)||parseTime(s.end)-parseTime(s.start));};
+    for(const item of operations)if(item.machineId===id&&!item.preserved)for(const s of item.segments||[])add(s);
+    for(const entries of fixedPieces.values())for(const item of entries)if(item.machineId===id)for(const s of item.segments||[])add(s);
+    return usage;
+  };
+  const fixedOperatorReservations=ids=>ids.flatMap(id=>(fixedByOperator.get(id)||[]).map(x=>({resourceType:'operator',resourceId:id,startDate:ymd(x.start),startTime:hm(x.start),endDate:ymd(x.end),endTime:hm(x.end)})));
   for(const p of all) {
     if(fixedPieces.has(p.id)) {
       operations.push(...fixedPieces.get(p.id)); publishablePieceIds.push(p.id);
@@ -207,10 +224,10 @@ function createProposal({pieces,machines,users,settings,now=wallNow(),priorityFi
       const options=[],errors=[];
       for(const m of candidates) try {
         const begin=Math.max(prev,busy.get(m.id)||now);
-        if(shifts.length) options.push({m,slot:require('./relayPlanner').planRelay({start:begin,duration,settings,capacity:m.capaciteJourMin,machineId:m.id,shifts,unavailable,reservations:reservationsFor(shifts.map(s=>s.operatorId))})});
+        if(shifts.length) options.push({m,slot:require('./relayPlanner').planRelay({start:begin,duration,settings,capacity:m.capaciteJourMin,machineId:m.id,shifts,unavailable,reservations:[...reservationsFor(shifts.map(s=>s.operatorId)),...fixedOperatorReservations(shifts.map(s=>s.operatorId))],dailyUsage:machineUsage(m.id),unavailable:[...unavailable,...(fixedByMachine.get(m.id)||[]).map(x=>({resourceType:'machine',resourceId:m.id,startDate:ymd(x.start),startTime:hm(x.start),endDate:ymd(x.end),endTime:hm(x.end)}))]})});
         else {
-          const occupied=relayUsers.has(u.id)?reservationsFor([u.id]).map(x=>({start:parseDate(x.startDate)+parseTime(x.startTime),end:parseDate(x.endDate)+parseTime(x.endTime)})):[];
-          options.push({m,slot:allocateAvailable(begin,duration,cal,m.capaciteJourMin,[...unavailableIntervals(unavailable,m.id,u.id),...occupied,...(fixedByMachine.get(m.id)||[])])});
+          const occupied=[...reservationsFor([u.id]),...fixedOperatorReservations([u.id])].map(x=>({start:parseDate(x.startDate)+parseTime(x.startTime),end:parseDate(x.endDate)+parseTime(x.endTime)}));
+          options.push({m,slot:allocateAvailable(begin,duration,cal,m.capaciteJourMin,[...unavailableIntervals(unavailable,m.id,u.id),...occupied,...(fixedByMachine.get(m.id)||[])],machineUsage(m.id))});
         }
       } catch(e) {errors.push(e.message);}
       if(!options.length){blockers.push(`${p.id} · ${op.libelle} : ${errors[0]||'aucun créneau disponible'}`);failed=true;break;}
@@ -254,14 +271,15 @@ function findEarlierGap({proposal, piece, operationId, machines, settings, unava
       earliest=Math.max(earliest,parseDate(last.date)+parseTime(last.end));
     }
   }
+  const usage={};for(const x of proposal.operations)if(x.opId!==op.id&&x.machineId===machine.id)for(const s of x.segments)usage[s.date]=(usage[s.date]||0)+(parseTime(s.end)-parseTime(s.start));
   const duration=target.segments.reduce((n,s)=>n+s.minutes,0);
   const original=parseDate(target.segments[0].date)+parseTime(target.segments[0].start);
   const lastOriginal=target.segments[target.segments.length-1];
   const originalEnd=parseDate(lastOriginal.date)+parseTime(lastOriginal.end);
-  const intervals=proposal.operations.filter(x=>x.opId!==op.id&&x.machineId===machine.id).flatMap(x=>x.segments.map(s=>({start:parseDate(s.date)+parseTime(s.start),end:parseDate(s.date)+parseTime(s.end)}))).sort((a,b)=>a.start-b.start);
+  const intervals=proposal.operations.filter(x=>x.opId!==op.id).flatMap(x=>x.segments.filter(s=>x.machineId===machine.id || (s.operateurId||x.operateurId)===op.operateurId).map(s=>({start:parseDate(s.date)+parseTime(s.start),end:parseDate(s.date)+parseTime(s.end)}))).sort((a,b)=>a.start-b.start);
   let cursor=earliest;
   for(let i=0;i<5000 && cursor<original;i++) {
-    const candidate=allocateAvailable(cursor,duration,cal,machine.capaciteJourMin,unavailableIntervals(unavailable,machine.id,op.operateurId));
+    const candidate=allocateAvailable(cursor,duration,cal,machine.capaciteJourMin,unavailableIntervals(unavailable,machine.id,op.operateurId),usage);
     const first=candidate.segments[0], firstStart=parseDate(first.date)+parseTime(first.start);
     if(firstStart>=original || candidate.end>originalEnd) break;
     let collision=null;
@@ -305,12 +323,13 @@ function moveOperation({proposal,piece,operationId,machines,settings,unavailable
     }
     if(i<index)earliest=Math.max(earliest,end);else latest=Math.min(latest,start);
   }
+  const usage={};for(const x of proposal.operations)if(x.opId!==op.id&&x.machineId===machine.id)for(const s of x.segments)usage[s.date]=(usage[s.date]||0)+(parseTime(s.end)-parseTime(s.start));
   const duration=target.segments.reduce((sum,s)=>sum+(parseTime(s.end)-parseTime(s.start)),0);
-  const candidate=allocateAvailable(requested,duration,cal,machine.capaciteJourMin,unavailableIntervals(unavailable,machine.id,target.operateurId || op.operateurId));
+  const candidate=allocateAvailable(requested,duration,cal,machine.capaciteJourMin,unavailableIntervals(unavailable,machine.id,target.operateurId || op.operateurId),usage);
   const first=candidate.segments[0], actual=parseDate(first.date)+parseTime(first.start);
   if(actual!==requested) return {error:'Le début demandé est hors horaires ouvrés ou indisponible.'};
   if(actual<earliest || candidate.end>latest) return {error:'Ce déplacement ne respecte pas l’ordre des opérations.'};
-  const occupied=proposal.operations.filter(x=>x.opId!==op.id&&x.machineId===machine.id).flatMap(x=>x.segments.map(s=>({start:parseDate(s.date)+parseTime(s.start),end:parseDate(s.date)+parseTime(s.end)})));
+  const occupied=proposal.operations.filter(x=>x.opId!==op.id).flatMap(x=>x.segments.filter(s=>x.machineId===machine.id || (s.operateurId||x.operateurId)===op.operateurId).map(s=>({start:parseDate(s.date)+parseTime(s.start),end:parseDate(s.date)+parseTime(s.end)})));
   if(candidate.segments.some(s=>{const a=parseDate(s.date)+parseTime(s.start),b=parseDate(s.date)+parseTime(s.end);return occupied.some(x=>a<x.end&&x.start<b)})) return {error:'Machine déjà occupée sur ce créneau : choisissez un autre horaire.'};
   return {segments:candidate.segments};
 }
