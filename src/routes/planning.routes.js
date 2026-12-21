@@ -737,6 +737,16 @@ router.post('/planning/drafts/:id/publish', auth, requireRole('directeur', 'chef
   res.json({ok:true,published:updated.size,blocked:plan.blockedPieceIds || []});
 });
 
+// Confirmer explicitement l'étape concernée, sans démarrer de machine.
+router.post('/planning/declarations/:pieceId/link', auth, requireRole('directeur','chef'), async (req,res,next)=>{
+  try {
+    const {operationId,version,quantity}=req.body||{};
+    const result=await require('../services/linkDeclaredProgress').linkDeclaredProgress(req.params.pieceId,operationId,version,quantity);
+    if(!result.already) await logAudit(req.user,'AVANCEMENT LIÉ',`${req.params.pieceId} · ${result.libelle} (${quantity} bonnes)`);
+    res.json({ok:true,already:result.already});
+  } catch(err) { if(err.status)return res.status(err.status).json({error:err.message}); next(err); }
+});
+
 router.get('/planning/calendar', auth, requireRole('directeur', 'chef'), async (req, res) => {
   const settings = await getSettings();
   const pieces = await getEnrichedPieces("WHERE p.statut NOT IN ('Clôturé', 'Refusé')");
@@ -756,7 +766,7 @@ router.get('/planning/calendar', auth, requireRole('directeur', 'chef'), async (
     const finies=val(s.quantitefinie),livrees=val(s.quantitelivree),total=Number(p.quantitePrevue);
     return {pieceId:p.id,nom:p.nom,total,usinees:val(s.quantiteusinee),finies,livrees,
       resteAFinir:finies===null?null:total-finies,resteALivrer:livrees===null?null:total-livrees,
-      etape:s.etape||'',operateurs:s.indicationsoperateurs||'',delaiEstime:s.delaiestime||''};
+      etape:s.etape||'',operateurs:s.indicationsoperateurs||'',delaiEstime:s.delaiestime||'',version:Number(s.updatedAtMs),operationLieeId:s.operationLieeId||null,quantiteLiee:s.quantiteLiee==null?null:Number(s.quantiteLiee),operations:(p.operations||[]).filter(o=>!o.estSousTraitance&&['En attente','En pause','En cours'].includes(o.statut)).map(o=>({id:o.id,libelle:o.libelle,statut:o.statut,quantiteBonne:Number(o.quantiteBonne)||0}))};
   });
   const publishedSegments = new Map((await queryAll('SELECT * FROM planning_published_segments')).map(row => [row.opId,row]));
   let unscheduled = 0;

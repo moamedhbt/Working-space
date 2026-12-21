@@ -1,0 +1,28 @@
+'use strict';
+const {queryOne,runSql,transaction}=require('../db/pgcore');
+const {syncPieceFromOperations}=require('../db/database');
+const fail=(message,status=400)=>Object.assign(new Error(message),{status});
+// Attribution humaine explicite : jamais d'inférence à partir du texte libre.
+async function linkDeclaredProgress(pieceId,operationId,version,quantity) {
+ if(typeof pieceId!=='string'||typeof operationId!=='string'||!Number.isSafeInteger(version)||!Number.isSafeInteger(quantity)||quantity<=0)throw fail('Sélection ou quantité invalide.');
+ return transaction(async()=>{
+  const piece=await queryOne('SELECT * FROM pieces WHERE id=? FOR UPDATE',[pieceId]);
+  if(!piece||piece.archived||['Clôturé','Refusé'].includes(piece.statut))throw fail('Commande indisponible.',404);
+  const suivi=await queryOne('SELECT * FROM of_suivi_declare WHERE pieceid=? FOR UPDATE',[pieceId]);
+  if(!suivi||Number(suivi.updatedAtMs)!==version||Number(suivi.quantiteusinee)!==quantity)throw fail('La déclaration a changé. Actualisez avant de confirmer.',409);
+  if(suivi.operationLieeId) {
+    if(suivi.operationLieeId===operationId&&Number(suivi.quantiteLiee)===quantity)return {already:true};
+    throw fail('Cette déclaration est déjà liée à une étape : vérifiez son historique.',409);
+  }
+  const op=await queryOne('SELECT * FROM operations WHERE id=? AND pieceid=? FOR UPDATE',[operationId,pieceId]);
+  if(!op||op.estSousTraitance||!['En attente','En pause','En cours'].includes(op.statut))throw fail('Étape interne indisponible.',409);
+  const limit=Number(op.quantiteAttendue)>0?Number(op.quantiteAttendue):Number(piece.quantitePrevue);
+  if(quantity>limit)throw fail('La quantité dépasse celle attendue à cette étape.',409);
+  if(Number(op.quantiteBonne)>0)throw fail('Cette étape possède déjà un avancement : vérifiez-le avant toute modification.',409);
+  await runSql('UPDATE operations SET quantitebonne=? WHERE id=?',[quantity,operationId]);
+  await runSql('UPDATE of_suivi_declare SET operationlieeid=?,quantiteliee=? WHERE pieceid=?',[operationId,quantity,pieceId]);
+  await syncPieceFromOperations(pieceId);
+  return {already:false,libelle:op.libelle};
+ });
+}
+module.exports={linkDeclaredProgress};

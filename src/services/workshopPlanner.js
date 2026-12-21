@@ -71,6 +71,23 @@ function wallNow(date = new Date()) {
   const parts=Object.fromEntries(new Intl.DateTimeFormat('en-GB',{timeZone:'Africa/Algiers',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(date).map(p=>[p.type,p.value]));
   return parseDate(`${parts.year}-${parts.month}-${parts.day}`)+Number(parts.hour)*60+Number(parts.minute);
 }
+// Ne jamais appliquer le suivi global d'un OF à toutes ses étapes : seule la
+// quantité explicitement enregistrée sur cette opération peut réduire sa durée.
+// Le temps déjà consommé et les pièces produites sont deux estimations du même
+// travail, pas deux montants à soustraire l'un après l'autre.
+function remainingOperationMinutes(piece, op, elapsed = 0) {
+  const planned = Number(op.tempsPrevuMin) || 0;
+  const byTime = Math.max(5, planned - (Number(op.tempsReelMin) || 0) - elapsed);
+  const qty = Number(op.quantiteAttendue) > 0 ? Number(op.quantiteAttendue) : Number(piece.quantitePrevue);
+  const done = Number(op.quantiteBonne);
+  const unit = Number(op.tempsUnitaireMin);
+  const setup = Number(op.tempsReglageMin) || 0;
+  // Ne pas convertir un temps fixe, des données incohérentes ou une quantité
+  // inconnue en une estimation artificielle du reste.
+  if (!Number.isSafeInteger(qty) || qty <= 0 || !Number.isSafeInteger(done) || done <= 0 || done > qty || !Number.isFinite(unit) || unit <= 0 || setup < 0 || Math.abs(planned - Math.max(5, Math.round(setup + unit * qty))) > 0.001) return byTime;
+  const byQuantity = Math.max(5, Math.ceil(setup + unit * (qty - done)));
+  return Math.min(byTime, byQuantity);
+}
 function createProposal({pieces,machines,users,settings,now=wallNow(),priorityFirst=null,unavailable=[],preservedSegments=null}) {
   const cal=makeCalendar(settings), byMachine=new Map(machines.map(m=>[m.id,m])), byUser=new Map(users.map(u=>[u.id,u]));
   const busy=new Map(), blockers=[], warnings=[], operations=[], blockedPieceIds=new Set(), fatal=[], publishablePieceIds=[];
@@ -80,7 +97,7 @@ function createProposal({pieces,machines,users,settings,now=wallNow(),priorityFi
     const m=byMachine.get(op.machineId);
     if(!m) { const message=`${p.id} : machine de l'opération en cours introuvable`; blockers.push(message); fatal.push(message); blockedPieceIds.add(p.id); continue; }
     const elapsed=op.startedAt>0?Math.max(0,Math.floor((Date.now()-op.startedAt)/60000)):0;
-    const remaining=Math.max(5,(Number(op.tempsPrevuMin)||0)-(Number(op.tempsReelMin)||0)-elapsed);
+    const remaining=remainingOperationMinutes(p,op,elapsed);
     const reservation=allocate(now,remaining,cal,m.capaciteJourMin);
     const conflicts=unavailableIntervals(unavailable,m.id,op.operateurId);
     if(reservation.segments.some(s=>conflicts.some(v=>parseDate(s.date)+parseTime(s.start)<v.end && v.start<parseDate(s.date)+parseTime(s.end)))) {
@@ -115,7 +132,7 @@ function createProposal({pieces,machines,users,settings,now=wallNow(),priorityFi
             local.push({machineId:m.id,start:a,end:b}); total+=b-a;previousEnd=b;
           }
         } catch {valid=false;}
-        if(!valid || total!==Math.max(5,(Number(op.tempsPrevuMin)||0)-(Number(op.tempsReelMin)||0))) {valid=false;break;}
+        if(!valid || total!==remainingOperationMinutes(p,op)) {valid=false;break;}
         prior=previousEnd;
         entries.push({opId:op.id,pieceId:p.id,machineId:m.id,operateurId:u.id,libelle:op.libelle,pieceNom:p.nom,statut:op.statut,segments:seg,running:false,preserved:true});
       }
@@ -160,7 +177,7 @@ function createProposal({pieces,machines,users,settings,now=wallNow(),priorityFi
         ? machines.filter(m=>m.actif&&!m.enPanne&&m.type===op.machineTypeRequis)
         : [byMachine.get(op.machineId)].filter(m=>m&&m.actif&&!m.enPanne);
       if(!candidates.length||!u||!u.actif||u.role!=='operateur') { blockers.push(`${p.id} · ${op.libelle} : aucune machine disponible du type demandé ou opérateur actif manquant`);failed=true;break; }
-      const duration=Math.max(5,(Number(op.tempsPrevuMin)||0)-(Number(op.tempsReelMin)||0));
+      const duration=remainingOperationMinutes(p,op);
       const options=candidates.map(m=>({m,slot:allocateAvailable(Math.max(prev,busy.get(m.id)||now),duration,cal,m.capaciteJourMin,[...unavailableIntervals(unavailable,m.id,u.id),...(fixedByMachine.get(m.id)||[])])}));
       options.sort((a,b)=>a.slot.end-b.slot.end || (a.m.id===op.machineId?-1:b.m.id===op.machineId?1:0) || String(a.m.id).localeCompare(String(b.m.id)));
       const {m,slot}=options[0];
@@ -174,7 +191,7 @@ function createProposal({pieces,machines,users,settings,now=wallNow(),priorityFi
   }
   return {operations,blockers,warnings,preservedPieceIds:[...fixedPieces.keys()],blockedPieceIds:[...blockedPieceIds],publishablePieceIds,fatal,generatedAt:new Date().toISOString()};
 }
-module.exports={parseDate,parseTime,allocate,makeCalendar,wallNow,createProposal};
+module.exports={parseDate,parseTime,allocate,makeCalendar,wallNow,createProposal,remainingOperationMinutes};
 
 // Move a single ready-to-start operation into an existing free same-day gap.
 // No other operation is moved and the machine assignment is never changed.

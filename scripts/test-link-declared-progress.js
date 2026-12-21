@@ -1,0 +1,20 @@
+'use strict';
+const assert=require('assert');
+const {createTestDb,dropTestDb,envFor}=require('./test-db-pg');
+(async()=>{let db,pg;try {
+ db=await createTestDb('atelier_link'); Object.assign(process.env,envFor(db.url));
+ const database=require('../src/db/database');pg=require('../src/db/pgcore');await database.initDB();
+ const {saveOfSuivi}=require('../src/db/ofSuivi');const {linkDeclaredProgress}=require('../src/services/linkDeclaredProgress');
+ await pg.runSql('INSERT INTO pieces (id,nom,quantiteprevue) VALUES (?,?,?)',['link-test','Palier',100]);
+ await pg.runSql("INSERT INTO operations (id,pieceid,ordre,libelle,statut,tempsprevumin,tempsreglagemin,tempsunitairemin) VALUES (?,?,?,?,?,?,?,?)",['link-op','link-test',10,'Tournage','En attente',210,10,2]);
+ await pg.runSql("INSERT INTO operations (id,pieceid,ordre,libelle,statut) VALUES (?,?,?,?,?)",['other-op','link-test',20,'Fraisage','En attente']);
+ const first=await saveOfSuivi('link-test','u1',{usinees:40,finies:null,livrees:null,etape:'Tournage',operateurs:'',delaiEstime:''},0);
+ await assert.rejects(()=>linkDeclaredProgress('link-test','link-op',first.version+1,40),/changé/);
+ await assert.rejects(()=>linkDeclaredProgress('link-test','other-op',first.version,41),/changé/);
+ const result=await linkDeclaredProgress('link-test','link-op',first.version,40);assert(!result.already);
+ const op=await pg.queryOne('SELECT * FROM operations WHERE id=?',['link-op']);assert.equal(Number(op.quantiteBonne),40);assert.equal(op.statut,'En attente');
+ assert((await linkDeclaredProgress('link-test','link-op',first.version,40)).already);
+ await assert.rejects(()=>linkDeclaredProgress('link-test','other-op',first.version,40),/déjà liée/);
+ const {remainingOperationMinutes}=require('../src/services/workshopPlanner');assert.equal(remainingOperationMinutes({quantitePrevue:100},op),130);
+ console.log('✅ Liaison explicite : étape, concurrence, confirmation unique, quantité et absence de démarrage');
+}finally {if(pg)await pg.closePool();if(db)await dropTestDb(db.name)}})().catch(e=>{console.error(e);process.exitCode=1});

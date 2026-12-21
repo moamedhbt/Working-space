@@ -1,0 +1,29 @@
+import React, {useState} from 'react';
+import {api} from '../api';
+
+// Le choix et la confirmation sont toujours faits par un humain.
+export default function DeclaredProgressLink({declaration:d,onChanged}) {
+  const [operationId,setOperationId]=useState('');
+  const [busy,setBusy]=useState(false),[message,setMessage]=useState('');
+  const op=(d.operations||[]).find(o=>o.id===(d.operationLieeId||operationId));
+  async function link() {
+    if(!op || !window.confirm(`Confirmer : ${d.usinees} pièces usinées pour « ${op.libelle} » ? Cette action ne démarre pas la machine.`))return;
+    setBusy(true);setMessage('');
+    try {await api(`/api/planning/declarations/${encodeURIComponent(d.pieceId)}/link`,'POST',{operationId:op.id,version:d.version,quantity:d.usinees});setMessage('Avancement lié. Recalculez un brouillon pour actualiser les durées.');await onChanged();}
+    catch(e){setMessage(e.message)}finally{setBusy(false)}
+  }
+  async function start() {
+    if(!op||!window.confirm(`Démarrer maintenant « ${op.libelle} » ? Les vérifications habituelles restent obligatoires.`))return;
+    setBusy(true);setMessage('');
+    try {await api(`/api/operations/${encodeURIComponent(op.id)}/start`,'POST',{});setMessage('Opération démarrée.');await onChanged();}
+    catch(e){setMessage(e.message)}finally{setBusy(false)}
+  }
+  return <div className="pt-2 space-y-2 border-t border-cyan-800/60">
+    {d.operationLieeId ? <p className="text-emerald-300">{d.quantiteLiee} pièce(s) liées à {op?.libelle||'une étape de cet OF'}.</p> : d.usinees>0 ? <><label className="block">Choisir l’étape correspondant aux pièces usinées
+      <select aria-label={`Étape pour ${d.nom}`} value={operationId} onChange={e=>setOperationId(e.target.value)} className="block w-full mt-1 p-2 rounded bg-slate-900 border border-slate-700"><option value="">Choisir une étape</option>{(d.operations||[]).map(o=><option key={o.id} value={o.id}>{o.libelle} · {o.statut} · {o.quantiteBonne} déjà enregistrées</option>)}</select></label>
+      <button type="button" disabled={!op||busy} onClick={link} className="px-3 py-2 rounded bg-cyan-600 text-white font-semibold disabled:opacity-40">Lier les {d.usinees} pièces à cette étape</button>
+      <p className="text-slate-400">Vérifiez que ces pièces concernent exactement cette étape. Cette liaison ne démarre pas la machine.</p></> : <p className="text-slate-400">Aucune quantité usinée positive à lier.</p>}
+    {d.operationLieeId&&op&&op.statut!=='En cours'&&<button type="button" disabled={busy} onClick={start} className="px-3 py-2 rounded border border-emerald-500 text-emerald-300 disabled:opacity-40">Démarrer cette étape</button>}
+    {message&&<p role="status" className="text-amber-200">{message}</p>}
+  </div>;
+}

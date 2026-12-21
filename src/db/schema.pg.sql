@@ -341,6 +341,10 @@ CREATE TABLE IF NOT EXISTS of_suivi_declare (
   CHECK (quantitelivree IS NULL OR quantitefinie IS NULL OR quantitelivree <= quantitefinie)
 );
 
+-- Lien explicite, unique et traçable entre la déclaration et son étape.
+ALTER TABLE of_suivi_declare ADD COLUMN IF NOT EXISTS operationlieeid TEXT;
+ALTER TABLE of_suivi_declare ADD COLUMN IF NOT EXISTS quantiteliee BIGINT;
+
 -- Clé de confirmation enregistrée avec la création pour éviter les doublons.
 CREATE TABLE IF NOT EXISTS ai_new_of_requests (
   requestkey TEXT PRIMARY KEY, userid TEXT NOT NULL, pieceid TEXT NOT NULL,

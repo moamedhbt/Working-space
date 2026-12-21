@@ -7,10 +7,11 @@
     "build": "npm --prefix client run build",
     "test": "node scripts/smoke-test.js",
     "test:cad": "node scripts/test-cad-bricks.mjs",
-    "test:planning": "node scripts/test-workshop-planner.js && node scripts/test-planning-scenarios.js && node scripts/test-planning-integration.js",
+    "test:planning": "node scripts/test-workshop-planner.js && node scripts/test-planning-scenarios.js && node scripts/test-planning-progress.js && node scripts/test-planning-integration.js",
     "test:planning-ui": "node scripts/ui-planning-check.cjs",
     "test:material": "node scripts/test-material-estimate.js",
-    "test:upload": "node scripts/test-api-404-and-upload.js"
+    "test:upload": "node scripts/test-api-404-and-upload.js",
+    "test:reprise": "node scripts/test-intake-quantities.js && node scripts/test-of-suivi.js && node scripts/test-link-declared-progress.js && node scripts/test-link-declared-api.cjs && node scripts/test-reprise-e2e.cjs"
   },
   "keywords": [],
   "author": "",

@@ -114,5 +114,7 @@
  "piecestatut": "pieceStatut",
  "uploadernom": "uploaderNom",
  "coutsoustraitance": "coutSousTraitance",
- "quantiteattendue": "quantiteAttendue"
+ "quantiteattendue": "quantiteAttendue",
+ "operationlieeid": "operationLieeId",
+ "quantiteliee": "quantiteLiee"
 }

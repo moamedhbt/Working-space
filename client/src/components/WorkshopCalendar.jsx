@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { ChevronLeft, ChevronRight, CalendarDays, X } from 'lucide-react';
 import { api } from '../api';
+import DeclaredProgressLink from './DeclaredProgressLink';
 
 const ymd = d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
 const from = s => { const [y,m,d]=s.split('-').map(Number); return new Date(y,m-1,d,12); };
@@ -68,7 +69,7 @@ export default function WorkshopCalendar({ state, draft = null, onFindGap, onRea
     {declarations.length>0&&<section aria-label="Avancement déclaré" className="rounded-xl border border-cyan-700/60 bg-cyan-950/25 p-3 space-y-2">
       <strong className="text-sm text-cyan-200">Avancement déclaré · {declarations.length}</strong>
       <p className="text-xs text-slate-400">Informations confirmées pour les commandes. Elles ne démarrent pas une machine et ne créent pas de créneau.</p>
-      <div className="grid gap-2 sm:grid-cols-2">{declarations.map(d=><div key={d.pieceId} className="rounded-lg bg-slate-950/60 border border-cyan-800/60 p-3 text-xs text-slate-200 space-y-1"><strong className="text-white">{d.nom} · {d.pieceId}</strong><p>Total : {d.total} · Usinées : {d.usinees ?? 'à préciser'} · Finies : {d.finies ?? 'à préciser'} · Livrées : {d.livrees ?? 'à préciser'}</p><p>À finir : {d.resteAFinir ?? 'à préciser'} · À livrer : {d.resteALivrer ?? 'à préciser'}</p>{d.etape&&<p>Étape déclarée : {d.etape}</p>}{d.operateurs&&<p>Opérateurs indiqués : {d.operateurs}</p>}{d.delaiEstime&&<p>Délai indiqué : {d.delaiEstime}</p>}</div>)}</div>
+      <div className="grid gap-2 sm:grid-cols-2">{declarations.map(d=><div key={d.pieceId} className="rounded-lg bg-slate-950/60 border border-cyan-800/60 p-3 text-xs text-slate-200 space-y-1"><strong className="text-white">{d.nom} · {d.pieceId}</strong><p>Total : {d.total} · Usinées : {d.usinees ?? 'à préciser'} · Finies : {d.finies ?? 'à préciser'} · Livrées : {d.livrees ?? 'à préciser'}</p><p>À finir : {d.resteAFinir ?? 'à préciser'} · À livrer : {d.resteALivrer ?? 'à préciser'}</p>{d.etape&&<p>Étape déclarée : {d.etape}</p>}{d.operateurs&&<p>Opérateurs indiqués : {d.operateurs}</p>}{d.delaiEstime&&<p>Délai indiqué : {d.delaiEstime}</p>}<DeclaredProgressLink declaration={d} onChanged={async()=>setData(await api('/api/planning/calendar'))}/></div>)}</div>
     </section>}
     <div className="flex items-center gap-2"><button type="button" aria-label="Période précédente" onClick={()=>navigate(-1)} className="p-2 rounded-lg border border-slate-700 hover:bg-slate-800"><ChevronLeft size={15}/></button><div className="min-w-0 text-sm font-medium text-white capitalize">{label}</div><button type="button" aria-label="Période suivante" onClick={()=>navigate(1)} className="p-2 rounded-lg border border-slate-700 hover:bg-slate-800"><ChevronRight size={15}/></button><button type="button" onClick={()=>setDate(ymd(new Date()))} className="ml-auto text-xs text-cyan-300 hover:text-white">Aujourd’hui</button></div>
     {error && <div className="text-red-300 text-xs">Impossible de charger le planning : {error}</div>}
