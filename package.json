@@ -13,7 +13,7 @@
     "test:upload": "node scripts/test-api-404-and-upload.js",
     "test:reprise": "node scripts/test-intake-quantities.js && node scripts/test-of-suivi.js && node scripts/test-link-declared-progress.js && node scripts/test-link-declared-api.cjs && node scripts/test-reprise-e2e.cjs",
     "test:relay": "node scripts/test-relay-planner.js && node scripts/test-relay-integration.js",
-    "test:relay-api": "node scripts/test-operation-relay.cjs && node scripts/test-direction-relay.cjs"
+    "test:relay-api": "node scripts/test-operator-intent.cjs && node scripts/test-operation-relay.cjs && node scripts/test-direction-relay.cjs"
   },
   "keywords": [],
   "author": "",

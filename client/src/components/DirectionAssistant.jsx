@@ -32,10 +32,14 @@ function CreateOperator({reload}) {
  if(state!=='editing')return <p role="status" className="mt-3 text-xs text-emerald-300">{state==='created'?'Opérateur créé.':'Création annulée : aucun opérateur créé.'}</p>;
  return <section aria-label="Création d’un opérateur" className="mt-3 rounded-lg border border-cyan-500/40 bg-slate-950/70 p-3 space-y-2 text-xs text-slate-200"><strong className="block text-cyan-200">Créer un opérateur</strong><p>Renseignez les informations ci-dessous. Ne saisissez jamais le mot de passe dans le texte du chat.</p>{!preview?<form onSubmit={e=>{e.preventDefault();if(!nom.trim()||!username.trim()){setMessage('Nom et identifiant requis.');return}setMessage('');setPreview(true)}} className="space-y-2"><label className="block text-slate-200">Nom<input required maxLength={100} value={nom} onChange={e=>setNom(e.target.value)} className="block w-full bg-slate-950 border border-slate-600 rounded p-2 text-white"/></label><label className="block text-slate-200">Identifiant de connexion<input required maxLength={100} value={username} onChange={e=>setUsername(e.target.value)} className="block w-full bg-slate-950 border border-slate-600 rounded p-2 text-white"/></label><button className="rounded bg-cyan-400 px-3 py-2 text-slate-950" type="submit">Voir l’aperçu</button> <button type="button" onClick={cancel} className="text-slate-300 underline">Annuler</button></form>:<form onSubmit={create} className="space-y-2"><p className="text-white">À créer : <b>{nom}</b> · identifiant <b>{username}</b> · rôle opérateur.</p><p className="text-amber-200">Rien n’est créé avant confirmation.</p><label className="block text-slate-200">Mot de passe<input required type="password" autoComplete="new-password" value={password} onChange={e=>setPassword(e.target.value)} className="block w-full bg-slate-950 border border-slate-600 rounded p-2 text-white"/></label><button disabled={working} className="rounded bg-emerald-600 px-3 py-2 text-white disabled:opacity-50" type="submit">Confirmer la création</button> <button type="button" disabled={working} onClick={()=>{setPassword('');setPreview(false)}} className="text-cyan-300 underline">Modifier</button> <button type="button" disabled={working} onClick={cancel} className="text-slate-300 underline">Annuler</button></form>}{message&&<p role="alert" className="text-amber-200">{message}</p>}</section>
 }
+function normalizeIntent(text){return text.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase()}
 function asksToCreateOperator(text){
- const clean=text.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
- if(/\b(?:ne|sans)\b.{0,30}\b(?:cre(?:e|er|ez)|ajout|ouvr|enregistr)/.test(clean))return false;
- return /\boperateur(?:s)?\b/.test(clean)&&(/\b(?:cre(?:e|er|ez|ation)|ajout(?:e|er|ez)?|nouve(?:au|l|lle)|ouvr(?:ir|e|ez)|enregistr(?:er|e|ez)|recrut(?:e|er|ez))\b/.test(clean)||/\b(?:je veux|il me faut|besoin d.un)\b/.test(clean));
+ const clean=normalizeIntent(text);
+ // Ne pas transformer une suppression, une désactivation ou une négation en création.
+ if(/\b(?:supprim\w*|effac\w*|retir\w*|desactiv\w*)\b/.test(clean)||/\b(?:ne|pas|sans)\b.{0,35}\b(?:cre\w*|ajout\w*|ouvr\w*|enregistr\w*|recrut\w*)/.test(clean))return false;
+ if(/\b(?:cre\w*|ajout\w*)\b.{0,30}\b(?:of|commande|piece|operation|planning)\b.{0,35}\boperateur/.test(clean))return false;
+ if(/\bajout\w*\b/.test(clean)&&/\b(?:planning|affectation|relais|operation|etape|machine|commande|of)\b/.test(clean)&&!/\bnouve(?:au|l|lle)\s+operateur/.test(clean))return false;
+ return /\b(?:cre(?:e|er|ez|ation)|ajout(?:e|er|ez)?|ouvr(?:ir|e|ez)|enregistr(?:er|e|ez)|recrut(?:e|er|ez))\b.{0,55}\boperateur(?:s)?\b|\boperateur(?:s)?\b.{0,40}\b(?:cre(?:e|er|ez|ation)|ajout(?:e|er|ez)?|ouvr(?:ir|e|ez)|enregistr(?:er|e|ez)|recrut(?:e|er|ez))\b|\bnouve(?:au|l|lle)\s+operateur(?:s)?\b/.test(clean);
 }
 export default function DirectionAssistant({state,reload,onOpenPiece,onOpenPlanning,onShowProposal,messages,setMessages,chats,chatId,chatsLoading,chatsError,onSelectChat,onNewChat,onRenameChat,onDeleteChat,question,setQuestion}){
  const [open,setOpen]=useState(false),[expanded,setExpanded]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(''),[failedQuestion,setFailedQuestion]=useState(''),[copied,setCopied]=useState(-1),[chatSearch,setChatSearch]=useState('');const log=useRef(null);const [confirmed,setConfirmed]=useState({});
@@ -43,7 +47,11 @@ export default function DirectionAssistant({state,reload,onOpenPiece,onOpenPlann
  useEffect(()=>{if(!open)return;const key=e=>{if(e.key==='Escape')setOpen(false)};window.addEventListener('keydown',key);return()=>window.removeEventListener('keydown',key)},[open]);
  async function sendText(text,retry=false){
   text=text.trim(); if(!text||busy||chatsLoading||!chatId)return;
-  if(asksToCreateOperator(text)){setMessages(p=>[...p,{role:'user',text:'Créer un opérateur'},{role:'assistant',text:'Voici l’outil. Renseignez les informations, puis confirmez ou annulez.',createOperator:true}]);setQuestion('');setError('');setFailedQuestion('');return;}
+  if(asksToCreateOperator(text)){
+   // Ne jamais conserver dans les messages une demande contenant un mot de passe.
+   const secret=/\b(?:mot\s+de\s+passe|mdp|password|code\s+secret)\b/i.test(text);
+   setMessages(p=>[...p,{role:'user',text:secret?'[Demande masquée : données de connexion]':text},{role:'assistant',text:secret?'Pour protéger les données de connexion, saisissez-les uniquement dans cet outil. Vous pourrez confirmer ou annuler.':'Voici l’outil. Renseignez les informations, puis confirmez ou annulez.',createOperator:true}]);setQuestion('');setError('');setFailedQuestion('');return;
+  }
   const prior=retry&&messages.at(-1)?.role==='user'&&messages.at(-1)?.text===text?messages.slice(0,-1):messages;
   const history=prior.map(({role,text})=>({role,text}));
   if(!retry){setMessages(p=>[...p,{role:'user',text}]);}
