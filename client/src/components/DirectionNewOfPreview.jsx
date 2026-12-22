@@ -2,7 +2,7 @@ import React,{useRef,useState} from 'react';
 import {api} from '../api';
 
 export default function DirectionNewOfPreview({of,onCreated}){
- const [busy,setBusy]=useState(false),[created,setCreated]=useState(''),[error,setError]=useState('');
+ const [busy,setBusy]=useState(false),[created,setCreated]=useState(''),[cancelled,setCancelled]=useState(false),[error,setError]=useState('');
  const key=useRef('');
  async function confirm(){
   if(busy||created)return;
@@ -12,6 +12,7 @@ export default function DirectionNewOfPreview({of,onCreated}){
    if(!r.id)throw Error('Confirmation en cours. Réessayez dans un instant.');setCreated(r.id);onCreated?.();
   }catch(e){setError(e.message)}finally{setBusy(false)}
  }
+ if(cancelled)return <p className="mt-2 text-xs text-slate-400">Aperçu de commande annulé.</p>;
  return <section className="mt-3 rounded-lg border border-amber-500/50 bg-slate-950/70 p-3 space-y-2 text-xs text-slate-200">
   <strong className="block text-amber-200">{created?'Commande créée':'Aperçu · nouvelle commande'}</strong>
   <p className="font-semibold text-white">{of.nom} · {of.client||'client à préciser'} · {of.quantitePrevue} pièces</p>
@@ -22,6 +23,6 @@ export default function DirectionNewOfPreview({of,onCreated}){
   <p className="text-amber-200">La création enregistre ces indications, mais ne modifie pas le planning ni les affectations. Vérifiez les étapes et quantités avant publication du planning.</p>
   {(of.warnings||[]).map((w,i)=><p key={i} className="text-amber-200">{w}</p>)}
   {error&&<p role="alert" className="text-red-200">{error}</p>}
-  {created?<strong className="text-emerald-300">Commande {created} créée</strong>:<button type="button" onClick={confirm} disabled={busy} className="rounded-lg bg-emerald-600 px-3 py-2 font-semibold text-white disabled:opacity-40">Confirmer la création</button>}
+  {created?<strong className="text-emerald-300">Commande {created} créée</strong>:<button type="button" onClick={confirm} disabled={busy} className="rounded-lg bg-emerald-600 px-3 py-2 font-semibold text-white disabled:opacity-40">Confirmer la création</button>} {!created&&<button type="button" disabled={busy} onClick={()=>setCancelled(true)} className="text-slate-300 underline">Annuler</button>}
  </section>
 }

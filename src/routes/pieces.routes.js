@@ -160,16 +160,26 @@ async function runOperationAction(op, piece, action, body, reqUser) {
     }
     const isResume = op.statut === 'En pause' || op.statut === 'Panne machine';
     const photoDebut = b.photoUrl || op.photoDebut || 'ok';
-    await transaction(async () => {
-      await runSql(
-        "UPDATE operations SET statut = 'En cours', photoDebut = ?, startedAt = ? WHERE id = ?",
-        [photoDebut, now, op.id]
-      );
-      if (photoDebut && (!piece.photoDebut || piece.photoDebut === 'ok')) {
-        await runSql('UPDATE pieces SET photoDebut = ? WHERE id = ?', [photoDebut, piece.id]);
-      }
-      await syncPieceFromOperations(piece.id);
+    const startError=await transaction(async () => {
+      // Réserver toutes les personnes d'un relais, sans supposer qui est présent.
+      // Les verrous utilisateur sérialisent deux démarrages concurrents sur des machines différentes.
+      const relay=readRelay(op.relaisJson);
+      if(op.relaisJson && relay.length!==2)return 'Configuration du relais invalide.';
+      const ids=[...new Set([op.operateurId,...relay.map(s=>s.operatorId)].filter(Boolean))].sort();
+      if(!ids.length)return 'Aucun opérateur affecté à cette opération.';
+      for(const id of ids)if(!await queryOne("SELECT id FROM users WHERE id=? AND role='operateur' AND actif=1 FOR UPDATE",[id]))return 'Opérateur affecté inactif ou introuvable.';
+      const lockedMachine=await queryOne('SELECT * FROM machines WHERE id=? FOR UPDATE',[op.machineId]);
+      const current=await queryOne('SELECT * FROM operations WHERE id=? FOR UPDATE',[op.id]);
+      if(!current||!['En attente','En pause'].includes(current.statut)||current.machineId!==op.machineId||current.operateurId!==op.operateurId||current.relaisJson!==op.relaisJson)return 'Opération modifiée : actualisez et réessayez.';
+      if(!lockedMachine||!lockedMachine.actif||lockedMachine.enPanne)return 'Machine indisponible.';
+      const active=await queryAll("SELECT id,machineId,operateurId,relaisJson FROM operations WHERE statut='En cours' AND id<>?",[op.id]);
+      if(active.some(other=>other.machineId===op.machineId))return 'Machine déjà occupée par une autre opération en cours.';
+      if(active.some(other=>{const r=readRelay(other.relaisJson);return [other.operateurId,...r.map(x=>x.operatorId)].some(id=>ids.includes(id))}))return 'Un opérateur affecté travaille déjà sur une autre opération en cours. Mettez-la en pause avant de démarrer.';
+      await runSql("UPDATE operations SET statut = 'En cours', photoDebut = ?, startedAt = ? WHERE id = ?",[photoDebut,now,op.id]);
+      if (photoDebut && (!piece.photoDebut || piece.photoDebut === 'ok')) await runSql('UPDATE pieces SET photoDebut = ? WHERE id = ?', [photoDebut, piece.id]);
+      await syncPieceFromOperations(piece.id);return null;
     });
+    if(startError)return {status:409,error:startError};
     await logAudit(reqUser, isResume ? 'REPRISE' : 'DÉMARRAGE', `${piece.id} · ${op.libelle}`);
     await logPieceEvent(piece.id, reqUser, isResume ? 'reprise' : 'demarrage', isResume ? `Reprise : ${op.libelle}` : `Démarrage : ${op.libelle}`, '');
     return { status: 200, ok: true };

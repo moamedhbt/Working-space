@@ -123,7 +123,7 @@ try {for(let i=0;i<100;i++){try{if((await fetch(base+'/api/tv')).ok)break;}catch
  assert.equal((await req(`/api/planning/drafts/${draft.data.id}/publish`,'POST',{},d)).status,409);
  const fresh=await req('/api/planning/drafts','POST',{},d);assert.equal(fresh.status,201);assert(fresh.data.blockedPieceIds.includes(blocked.data.id));
  assert.equal((await req(`/api/planning/drafts/${fresh.data.id}/publish`,'POST',{},u)).status,403);
- const published=await req(`/api/planning/drafts/${fresh.data.id}/publish`,'POST',{},d);assert.equal(published.status,200);assert(published.data.blocked.includes(blocked.data.id));const afterPartial=await req('/api/state','GET',null,d);assert.equal(afterPartial.data.pieces.find(p=>p.id===blocked.data.id).planningValide,false);
+ const attempts=await Promise.all([req(`/api/planning/drafts/${fresh.data.id}/publish`,'POST',{},d),req(`/api/planning/drafts/${fresh.data.id}/publish`,'POST',{},d)]);assert.equal(attempts.filter(x=>x.status===200).length,1,JSON.stringify(attempts));assert(attempts.some(x=>[404,409].includes(x.status)));const published=attempts.find(x=>x.status===200);assert(published.data.blocked.includes(blocked.data.id));const afterPartial=await req('/api/state','GET',null,d);assert.equal(afterPartial.data.pieces.find(p=>p.id===blocked.data.id).planningValide,false);
  const calendar=await req('/api/planning/calendar','GET',null,d);const actual=calendar.data.segments.filter(x=>x.pieceId===id);assert.deepEqual(actual.map(({date,start,end})=>({date,start,end})),fresh.data.operations[0].segments.map(({date,start,end})=>({date,start,end})));
  const typedCreation=await req('/api/pieces','POST',{nom:'Type dès création',typeMachine:'Tournage CNC',chuteDispo:true,operateurId:'u4'},d);assert.equal(typedCreation.status,201);
  const typedState=await req('/api/state','GET',null,d);assert.equal(typedState.data.pieces.find(p=>p.id===typedCreation.data.id).operations[0].machineTypeRequis,'Tournage CNC');
@@ -298,7 +298,7 @@ try {for(let i=0;i<100;i++){try{if((await fetch(base+'/api/tv')).ok)break;}catch
  assert.equal((await req(`/api/planning/drafts/${move.data.proposal.id}/publish`,'POST',{},d)).status,200);
  const afterConfirm=await req('/api/state','GET',null,d);assert.equal(afterConfirm.data.pieces.find(p=>p.id===id).operations[0].machineId,newMachine.data.id);
  assert.equal(afterConfirm.data.pieces.find(p=>p.id===id).operations[0].machineTypeRequis,''); // explicit machine remains imposed in later calculations
- // Same operator may run two different machines; declared unavailability blocks starting.
+ // Les disponibilités sont contrôlées et un opérateur ne démarre pas deux machines à la fois.
  const p2=await req('/api/pieces','POST',{nom:'Autre machine',chuteDispo:true,machineId:'m2',operateurId:'u4',tempsPrevuMin:40},d);assert.equal(p2.status,201);
  assert.equal((await req(`/api/pieces/${p2.data.id}/be-validate`,'POST',{},d)).status,200);
  assert.equal((await req(`/api/pieces/${p2.data.id}/chef-validate`,'POST',{},d)).status,200);
@@ -316,11 +316,16 @@ try {for(let i=0;i<100;i++){try{if((await fetch(base+'/api/tv')).ok)break;}catch
  assert.equal((await req(`/api/planning/unavailability/${nowAbsence.data.id}`,'DELETE',null,d)).status,200);
  assert.equal((await req(`/api/operations/${opA}/start`,'POST',{},u)).status,200);
  assert.equal((await req(`/api/operations/${opA}/consigne`,'PUT',{consigne:'Contrôler la pièce en cours'},d)).status,200);
- assert.equal((await req(`/api/operations/${opB}/start`,'POST',{},u)).status,200);
+ assert.equal((await req(`/api/operations/${opB}/start`,'POST',{},u)).status,409);
  assert.equal((await req(`/api/operations/${opA}`,'PUT',{machineId:'m2'},d)).status,409);
- // Deux opérations déjà en cours pour la même personne bloquent désormais la publication.
+ // Une ancienne donnée incohérente bloque toujours la publication.
+ await pgRun("UPDATE operations SET statut='En cours' WHERE id=?",opB);
  const conflictDraft=await req('/api/planning/drafts','POST',{},d);assert(conflictDraft.data.fatal.length>0);
  assert.equal((await req(`/api/operations/${opB}/pause`,'POST',{},u)).status,200);
+ assert.equal((await req(`/api/operations/${opA}/pause`,'POST',{},u)).status,200);
+ const concurrent=await Promise.all([req(`/api/operations/${opA}/start`,'POST',{},u),req(`/api/operations/${opB}/start`,'POST',{},u)]);assert.deepEqual(concurrent.map(x=>x.status).sort(),[200,409]);
+ const started=concurrent[0].status===200?opA:opB;assert.equal((await req(`/api/operations/${started}/pause`,'POST',{},u)).status,200);
+ assert.equal((await req(`/api/operations/${opA}/start`,'POST',{},u)).status,200);
  // A requested machine type is stored and automatically assigned only in the draft.
  const third=await req('/api/machines','POST',{nom:'Tour libre',type:'Tournage CNC'},d);assert.equal(third.status,201);
  const autoPiece=await req('/api/pieces','POST',{nom:'Sélection type',chuteDispo:true,machineId:'m1',operateurId:'u4',tempsPrevuMin:60},d);assert.equal(autoPiece.status,201);
