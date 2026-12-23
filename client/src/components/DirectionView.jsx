@@ -16,7 +16,8 @@ import { api, getAuthToken } from '../api';
 import CreateOfModal from './CreateOfModal';
 import TimelineModal from './TimelineModal';
 import ChefPlanningTab from './ChefPlanningTab';
-import DirectionAssistant, { AttentionDirection, DirectionMachines } from './DirectionAssistant';
+import DirectionAssistant, { DirectionMachines } from './DirectionAssistant';
+import DirectionInsights from './DirectionInsights';
 import OfStepper from './OfStepper';
 
 function statusBadge(statut, urgence) {
@@ -975,7 +976,7 @@ export default function DirectionView({ state, user, reload, activePanel = 'over
           <DirectionAssistant messages={directionMessages} setMessages={setDirectionMessages} chats={directionChats} chatId={directionChatId} chatsLoading={directionChatsLoading} chatsError={directionChatsError} onSelectChat={onSelectDirectionChat} onNewChat={onNewDirectionChat} question={directionDraft} setQuestion={onChangeDirectionDraft} onRenameChat={onRenameDirectionChat} onDeleteChat={onDeleteDirectionChat} reload={reload} state={state} onOpenPiece={setTimelinePiece} onOpenPlanning={onOpenPlanning} onShowProposal={onDirectionProposal} />
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
             <div className="lg:col-span-2 min-w-0"><DirectionMachines onOpenPlanning={onOpenPlanning}/></div>
-            <AttentionDirection state={state} onOpenPlanning={onOpenPlanning} onOpenChef={onOpenChef} onOpenPiece={setTimelinePiece}/>
+            <DirectionInsights state={state} onOpenPiece={setTimelinePiece} onShowProposal={onDirectionProposal}/>
           </div>
 
           {filterBar}

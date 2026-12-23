@@ -419,7 +419,7 @@ const BACKUP_TABLES = [
   'planning_drafts', 'planning_published_segments', 'material_estimates', 'planning_unavailability',
   'trs_records', 'trs_record_batches', 'ai_daily_usage', 'ai_provider_usage', 'ai_user_limits',
   'web_push_keys', 'web_push_subscriptions', 'direction_conversations', 'direction_conversation_messages',
-  'tv_pairing_codes', 'tv_sessions'
+  'tv_pairing_codes', 'tv_sessions', 'direction_insight_decisions', 'direction_insight_journal'
 ];
 const RESTORE_ORDER = [
   'users', 'machines', 'atelier_settings', 'sequences', 'pieces', 'of_suivi_declare', 'ai_new_of_requests', 'operations', 'be_files',
@@ -427,7 +427,7 @@ const RESTORE_ORDER = [
   'planning_drafts', 'planning_published_segments', 'material_estimates', 'planning_unavailability',
   'trs_records', 'trs_record_batches', 'ai_daily_usage', 'ai_provider_usage', 'ai_user_limits',
   'web_push_keys', 'web_push_subscriptions', 'direction_conversations', 'direction_conversation_messages',
-  'tv_pairing_codes', 'tv_sessions'
+  'tv_pairing_codes', 'tv_sessions', 'direction_insight_decisions', 'direction_insight_journal'
 ];
 
 async function backupDB(tag = 'auto') {

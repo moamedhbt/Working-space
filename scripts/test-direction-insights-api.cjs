@@ -1,0 +1,43 @@
+'use strict';
+const assert=require('assert');const {spawn}=require('child_process');const {Client}=require('pg');const {createTestDb,dropTestDb,envFor}=require('./test-db-pg');
+(async()=>{let db,server,sql,browser;try{
+ db=await createTestDb('atelier_insights');const port=3611,base=`http://127.0.0.1:${port}`;server=spawn(process.execPath,['src/server.js'],{cwd:__dirname+'/..',env:{...process.env,...envFor(db.url),PORT:String(port)},stdio:'ignore'});
+ let ready=false;for(let i=0;i<600;i++){try{if((await fetch(base+'/api/tv')).ok){ready=true;break}}catch{}await new Promise(r=>setTimeout(r,100))}assert(ready);
+ sql=new Client({connectionString:db.url});await sql.connect();
+ async function login(username){return fetch(base+'/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username,password:'1234'})}).then(r=>r.json())}
+ const director=(await login('directeur')).token,operator=(await login('karim')).token;assert(director&&operator);
+ async function request(url,method='GET',body,token=director){const r=await fetch(base+url,{method,headers:{Authorization:`Bearer ${token}`,'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{})});return {status:r.status,data:await r.json()}}
+ const cur=new Intl.DateTimeFormat('en-CA',{timeZone:'Africa/Algiers',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());let date=new Date(cur+'T00:00:00Z');do{date.setUTCDate(date.getUTCDate()+1)}while(date.getUTCDay()>4);const future=date.toISOString().slice(0,10);
+ await sql.query("INSERT INTO pieces (id,nom,statut,quantiteprevue,planningvalide,validationdirection,bevalide,chefvalide,chutedispo) VALUES ('p-insight','Pièce isolée','À planifier',100,1,1,1,1,1)");
+ await sql.query("INSERT INTO operations (id,pieceid,ordre,libelle,machineid,operateurid,statut,dateplanifiee,debutstr,finstr,tempsprevumin,tempsreelmin) VALUES ('o-insight','p-insight',10,'Tournage','m1','u4','En attente',$1,'09:00','10:00',60,0)",[future]);
+ const fp=JSON.stringify(['m1',future,'09:00','10:00',60]);await sql.query('INSERT INTO planning_published_segments (opid,fingerprint,segmentsjson) VALUES ($1,$2,$3)',['o-insight',fp,JSON.stringify([{date:future,start:'09:00',end:'10:00',minutes:60}])]);
+ await sql.query("UPDATE machines SET enpanne=1 WHERE id='m1'");await sql.query("INSERT INTO pannes (id,machineid,motif,statut,createdatms) VALUES ('f-insight','m1','Test isolé','Ouverte',$1)",[Date.now()]);
+ assert.equal((await request('/api/direction/insights','GET',null,operator)).status,403);
+ let response=await request('/api/direction/insights');assert.equal(response.status,200,JSON.stringify(response.data));let alert=response.data.alerts.find(x=>x.id==='machine:m1');assert(alert,JSON.stringify(response.data));assert(alert.facts.some(x=>x.includes('1 OF')));assert(alert.canReplan);assert(alert.unknowns.length);
+ const {chromium}=require('playwright');browser=await chromium.launch({headless:true,args:['--no-sandbox']});const page=await browser.newPage({viewport:{width:390,height:844}});const errors=[];page.on('pageerror',e=>errors.push(e.message));
+ await page.goto(base);await page.getByPlaceholder("Nom d'utilisateur").fill('directeur');await page.getByPlaceholder('••••••••').fill('1234');await page.getByRole('button',{name:/se connecter/i}).click();
+ await page.getByRole('heading',{name:'Léa a remarqué'}).waitFor({timeout:30000});const widget=page.getByRole('region',{name:'Léa a remarqué'});await widget.getByText('Tour CNC 1 : panne enregistrée',{exact:true}).waitFor();
+ await widget.getByRole('button',{name:'Reporter 1 h'}).first().click();await widget.getByText(/Reportés ou ignorés/).waitFor();await widget.getByText(/Reportés ou ignorés/).click();await widget.getByRole('button',{name:'Réafficher'}).first().click();await widget.getByText('Tour CNC 1 : panne enregistrée',{exact:true}).waitFor();
+ assert.deepEqual(errors,[]);await browser.close();
+ const n0=Number((await sql.query('SELECT COUNT(*) FROM direction_insight_journal')).rows[0].count);await request('/api/direction/insights');assert.equal(Number((await sql.query('SELECT COUNT(*) FROM direction_insight_journal')).rows[0].count),n0,'La lecture ne doit rien écrire');
+ assert.equal((await request('/api/direction/insights/decision','POST',{id:alert.id,fingerprint:'a'.repeat(64),action:'ignore'})).status,409);
+ assert.equal((await request('/api/direction/insights/decision','POST',{id:alert.id,fingerprint:alert.fingerprint,action:'postpone_1h'},operator)).status,403);
+ assert.equal((await request('/api/direction/insights/decision','POST',{id:alert.id,fingerprint:alert.fingerprint,action:'postpone_1h'})).status,200);
+ response=await request('/api/direction/insights');assert(!response.data.alerts.some(a=>a.id===alert.id));assert(response.data.hidden.some(a=>a.id===alert.id));
+ assert.equal((await request('/api/direction/insights/decision','POST',{id:alert.id,fingerprint:alert.fingerprint,action:'restore'})).status,200);
+ assert.equal((await request('/api/direction/insights/decision','POST',{id:alert.id,fingerprint:alert.fingerprint,action:'ignore'})).status,200);
+ await sql.query("INSERT INTO operations (id,pieceid,ordre,libelle,machineid,operateurid,statut,tempsprevumin) VALUES ('o-insight-2','p-insight',20,'Contrôle','m1','u4','En attente',30)");
+ response=await request('/api/direction/insights');const changed=response.data.alerts.find(a=>a.id==='machine:m1');assert(changed&&changed.fingerprint!==alert.fingerprint,'Un changement significatif doit réafficher le constat');
+ const stale=await request('/api/direction/insights/proposal','POST',{id:alert.id,fingerprint:alert.fingerprint});assert.equal(stale.status,409);
+ const draft=await request('/api/direction/insights/proposal','POST',{id:changed.id,fingerprint:changed.fingerprint});assert.equal(draft.status,201,JSON.stringify(draft.data));assert(draft.data.proposal);assert(draft.data.proposal.blockers.length,'La panne non résolue doit rester un blocage');
+ assert.equal((await request(`/api/direction/drafts/${draft.data.proposal.id}`,'DELETE')).status,200);assert.equal((await request(`/api/planning/drafts/${draft.data.proposal.id}/publish`,'POST',{})).status,404);
+ assert.equal(Number((await sql.query("SELECT enpanne FROM machines WHERE id='m1'")).rows[0].enpanne),1,'Aucun changement métier à l’aperçu');
+ await sql.query("DELETE FROM operations WHERE id='o-insight-2'");await sql.query("UPDATE machines SET enpanne=0 WHERE id='m1'");await sql.query("UPDATE pannes SET statut='Résolue' WHERE id='f-insight'");
+ await sql.query("INSERT INTO planning_unavailability (id,resourcetype,resourceid,startdate,starttime,enddate,endtime,reason,createdby,createdatms) VALUES ('abs-insight','machine','m1',$1,'08:00',$1,'12:00','Entretien','u1',$2)",[future,Date.now()]);
+ response=await request('/api/direction/insights');const absence=response.data.alerts.find(a=>a.id==='absence:machine:m1');assert(absence?.canReplan,JSON.stringify(response.data));
+ const replan=await request('/api/direction/insights/proposal','POST',{id:absence.id,fingerprint:absence.fingerprint});assert.equal(replan.status,201,JSON.stringify(replan.data));assert(replan.data.proposal.publishablePieceIds.includes('p-insight'),JSON.stringify(replan.data.proposal));
+ const published=await request(`/api/planning/drafts/${replan.data.proposal.id}/publish`,'POST',{});assert.equal(published.status,200,JSON.stringify(published.data));assert.equal((await request(`/api/planning/drafts/${replan.data.proposal.id}/publish`,'POST',{})).status,404);
+ response=await request('/api/direction/insights');assert(response.data.history.some(h=>h.event==='proposal_created'));assert(response.data.history.some(h=>h.event==='proposal_cancelled'));assert(response.data.history.some(h=>h.event==='proposal_published'));assert(response.data.history.some(h=>h.event==='ignore'));
+ const overview=await request('/api/direction/assistant','POST',{question:'Léa, qu’est-ce qui mérite mon attention aujourd’hui ?'});assert.equal(overview.status,200);assert(overview.data.answer.includes('données enregistrées'));
+ console.log('✅ Léa active API : droits, regroupement, report, réapparition, brouillon, annulation, publication et journal');
+}finally{if(browser)await browser.close();if(sql)await sql.end();if(server){const done=new Promise(r=>server.once('exit',r));server.kill('SIGTERM');await done}if(db)await dropTestDb(db.name)}})().catch(e=>{console.error(e);process.exitCode=1});

@@ -1,0 +1,28 @@
+import React, {useCallback, useEffect, useState} from 'react';
+import {api} from '../api';
+
+const priority={critique:'Critique',haute:'À traiter',normale:'À vérifier',information:'Information'};
+const events={postpone_1h:'Reporté 1 h',postpone_24h:'Reporté 24 h',ignore:'Ignoré jusqu’à changement',restore:'Réaffiché',proposal_created:'Brouillon préparé',proposal_cancelled:'Brouillon annulé',proposal_published:'Planning publié après confirmation'};
+export default function DirectionInsights({state,onOpenPiece,onShowProposal}){
+ const [data,setData]=useState(null),[error,setError]=useState(''),[busy,setBusy]=useState(''),[loading,setLoading]=useState(true);
+ const load=useCallback(async()=>{try{const r=await api('/api/direction/insights');setData(r);setError('')}catch(e){setError(e.message||'Actualisation impossible.')}finally{setLoading(false)}},[]);
+ useEffect(()=>{load();const timer=setInterval(()=>{if(document.visibilityState==='visible')load()},60000);return()=>clearInterval(timer)},[load]);
+ async function decide(a,action){if(busy)return;setBusy(a.id);setError('');try{await api('/api/direction/insights/decision','POST',{id:a.id,fingerprint:a.fingerprint,action});await load()}catch(e){setError(e.message||'Décision impossible ; actualisez.')}finally{setBusy('')}}
+ async function propose(a){if(busy)return;setBusy(a.id);setError('');try{const r=await api('/api/direction/insights/proposal','POST',{id:a.id,fingerprint:a.fingerprint});onShowProposal(r.proposal)}catch(e){setError(e.message||'Calcul impossible.')}finally{setBusy('')}}
+ function card(a,hidden=false){return <article key={a.id} className="rounded-xl border border-slate-700 bg-slate-950/60 p-3 space-y-2 text-sm">
+  <div className="flex flex-wrap gap-2 items-center"><span className={'text-xs font-bold '+(a.priority==='critique'?'text-red-300':a.priority==='haute'?'text-amber-300':'text-cyan-300')}>{priority[a.priority]}</span><strong className="text-white">{a.title}</strong></div>
+  <div><b className="text-slate-300">Enregistré / calculé :</b> {a.facts.map((x,i)=><p key={i} className="text-slate-300">{x}</p>)}</div>
+  {a.risks.map((x,i)=><p key={i} className="text-amber-200"><b>À vérifier :</b> {x}</p>)}
+  <details><summary className="text-cyan-300 cursor-pointer">Ce qui reste inconnu et OF concernés</summary><div className="mt-2 space-y-1 text-slate-400">{a.unknowns.map((x,i)=><p key={i}>{x}</p>)}{a.affected?.map((x,i)=><p key={i}>{x.pieceId} · {x.pieceNom} · {x.libelle}{x.date?` · ${x.date} ${x.start}–${x.end}`:''}</p>)}{a.pieceIds?.map(id=><button type="button" key={id} onClick={()=>{const p=state.pieces.find(x=>x.id===id);if(p)onOpenPiece(p)}} className="mr-2 mt-1 text-cyan-300 underline">Ouvrir {id}</button>)}</div></details>
+  {hidden?<button type="button" disabled={!!busy} onClick={()=>decide(a,'restore')} className="text-cyan-300 underline">Réafficher</button>:<div className="flex flex-wrap gap-2 pt-1">
+   {a.canReplan&&<button type="button" disabled={!!busy} onClick={()=>propose(a)} className="px-3 py-2 rounded-lg bg-cyan-600 text-white disabled:opacity-50">Préparer un planning</button>}
+   <button type="button" disabled={!!busy} onClick={()=>decide(a,'postpone_1h')} className="px-2 py-2 rounded-lg border border-slate-600 text-slate-200">Reporter 1 h</button><button type="button" disabled={!!busy} onClick={()=>decide(a,'postpone_24h')} className="px-2 py-2 rounded-lg border border-slate-600 text-slate-200">Reporter 24 h</button><button type="button" disabled={!!busy} onClick={()=>decide(a,'ignore')} className="px-2 py-2 text-slate-300 underline">Ignorer jusqu’à changement</button>
+  </div>}{busy===a.id&&<p className="text-cyan-200">Traitement en cours…</p>}</article>}
+ return <section className="cyber-card p-4 space-y-3" aria-label="Léa a remarqué"><div className="flex justify-between items-center gap-3"><div><h2 className="text-white font-semibold">Léa a remarqué</h2><p className="text-xs text-slate-400">Surveillance des données enregistrées · aucun changement automatique</p></div><button type="button" onClick={load} className="text-cyan-300 text-xs underline">Actualiser</button></div>
+ {loading&&<p className="text-slate-400 text-sm">Analyse en cours…</p>}{error&&<p role="alert" className="text-red-300 text-sm">{error}</p>}
+ {data&&<><p className="text-xs text-slate-400">Calculé le {new Date(data.generatedAt).toLocaleString('fr-FR',{timeZone:'Africa/Algiers'})} · Alger · actualisation chaque minute lorsque cette page est visible. Pas de surveillance hors connexion.</p>{data.alerts.length?data.alerts.map(a=>card(a)):<p className="text-sm text-slate-300">Aucun point surveillé n’est actuellement détecté. Cela ne garantit pas l’absence de problème.</p>}
+ {data.hidden.length>0&&<details><summary className="cursor-pointer text-slate-300 text-sm">Reportés ou ignorés ({data.hidden.length})</summary><div className="space-y-2 mt-2">{data.hidden.map(a=>card(a,true))}</div></details>}
+ <details><summary className="cursor-pointer text-slate-300 text-sm">Suivi des décisions ({data.history.length})</summary><div className="space-y-2 mt-2">{data.history.length?data.history.map(h=><p className="text-xs text-slate-300" key={h.id}><b>{events[h.event]||h.event}</b> · {h.title} · {new Date(h.atMs).toLocaleString('fr-FR',{timeZone:'Africa/Algiers'})} · {h.stillDetected?(h.sameRevision?'toujours détecté':'constat modifié'):'plus détecté'}{h.detail&&<> · {h.detail}</>}</p>):<p className="text-xs text-slate-400">Aucune décision enregistrée.</p>}</div></details>
+ <p className="text-xs text-slate-400">Un aperçu de planning doit être vérifié puis confirmé pour être publié. Les constats ne vérifient ni la présence réelle ni la livraison physique.</p></>}
+ </section>
+}

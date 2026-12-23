@@ -39,7 +39,7 @@ function parseMinutesDiff(debutStr, finStr) {
 // Legacy health check only. Workshop data is served by the authenticated /tv/board.
 router.get('/tv', (req, res) => {
   res.set('Cache-Control', 'no-store');
-  res.json({ ok: true, version: 'direction-intention-3' });
+  res.json({ ok: true, version: 'direction-copilote-1' });
 });
 
 // Dedicated, read-only display projection. Never expose drafts, prices or file details.
@@ -164,6 +164,54 @@ async function saveProposal(reqUser, priorityFirst = null, reassignment = null, 
     [id, await planningHash(), JSON.stringify(proposal), Date.now(), reqUser.id]);
   return {id, ...proposal};
 }
+// Constatations actives : lecture des données réelles, calcul déterministe, jamais d'action métier automatique.
+async function loadDirectionInsights(){
+ const {buildInsights}=require('../services/directionInsights');
+ const [machines,pieces,users,unavailable,saved,failures,settings]=await Promise.all([
+  queryAll('SELECT * FROM machines ORDER BY id'),getEnrichedPieces(),
+  queryAll("SELECT id,nom,role,actif FROM users WHERE role='operateur' ORDER BY id"),
+  queryAll('SELECT * FROM planning_unavailability ORDER BY startDate,startTime,id'),
+  queryAll('SELECT * FROM planning_published_segments ORDER BY opId'),
+  queryAll("SELECT id,machineId,statut FROM pannes WHERE statut='Ouverte' ORDER BY id"),getSettings()
+ ]);
+ return buildInsights({machines,pieces,users,unavailable,saved,failures,settings,now:require('../services/workshopPlanner').wallNow()});
+}
+async function insightJournal(owner,source,event,detail=''){
+ await runSql('INSERT INTO direction_insight_journal (id,owner,alert_id,fingerprint,title,event,detail,created_ms) VALUES (?,?,?,?,?,?,?,?)',[crypto.randomUUID(),owner,source.id,source.fingerprint,source.title,event,String(detail).slice(0,1000),Date.now()]);
+}
+async function directionInsightView(user){
+ const alerts=await loadDirectionInsights(),decisions=await queryAll('SELECT * FROM direction_insight_decisions WHERE owner=?',[user.id]);
+ const byId=new Map(decisions.map(x=>[x.alert_id,x])),now=Date.now(),visible=[],hidden=[];
+ for(const a of alerts){const d=byId.get(a.id),same=d&&d.fingerprint===a.fingerprint;const suppressed=same&&(d.disposition==='ignored'||(d.disposition==='postponed'&&Number(d.until_ms)>now));
+  (suppressed?hidden:visible).push({...a,disposition:same?d.disposition:'new',untilMs:same?Number(d.until_ms)||0:0});}
+ const current=new Map(alerts.map(a=>[a.id,a]));
+ const history=(await queryAll('SELECT * FROM direction_insight_journal WHERE owner=? ORDER BY created_ms DESC,rowid DESC LIMIT 100',[user.id])).map(h=>({id:h.id,alertId:h.alert_id,title:h.title,event:h.event,detail:h.detail,atMs:Number(h.created_ms),stillDetected:current.has(h.alert_id),sameRevision:current.get(h.alert_id)?.fingerprint===h.fingerprint}));
+ return {alerts:visible,hidden,history,generatedAt:new Date().toISOString(),timezone:'Africa/Algiers',limitations:['Constats calculés à partir des données enregistrées : aucun contrôle physique ni présence réelle.','Les créneaux historiques sans segments détaillés peuvent être projetés.','Actualisation tant que le tableau de bord est ouvert ; pas de surveillance hors connexion.']};
+}
+router.get('/direction/insights',auth,requireRole('directeur'),async(req,res,next)=>{try{res.set('Cache-Control','no-store');res.json(await directionInsightView(req.user))}catch(e){next(e)}});
+router.post('/direction/insights/decision',auth,requireRole('directeur'),async(req,res,next)=>{try{
+ const {id,fingerprint,action}=req.body||{};if(typeof id!=='string'||id.length>250||typeof fingerprint!=='string'||!/^[a-f0-9]{64}$/.test(fingerprint)||!['postpone_1h','postpone_24h','ignore','restore'].includes(action))return res.status(400).json({error:'Décision invalide.'});
+ const alert=(await loadDirectionInsights()).find(a=>a.id===id);
+ if(!alert||alert.fingerprint!==fingerprint)return res.status(409).json({error:'Ce constat a changé ou n’est plus détecté. Actualisez avant de décider.'});
+ const until=action==='postpone_1h'?Date.now()+3600000:action==='postpone_24h'?Date.now()+86400000:0;
+ const disposition=action==='ignore'?'ignored':action==='restore'?'active':'postponed';
+ await transaction(async()=>{await runSql('INSERT INTO direction_insight_decisions (owner,alert_id,fingerprint,disposition,until_ms,updated_ms) VALUES (?,?,?,?,?,?) ON CONFLICT (owner,alert_id) DO UPDATE SET fingerprint=excluded.fingerprint,disposition=excluded.disposition,until_ms=excluded.until_ms,updated_ms=excluded.updated_ms',[req.user.id,id,fingerprint,disposition,until,Date.now()]);
+  await insightJournal(req.user.id,alert,action,action==='ignore'?'Masqué jusqu’à changement du constat.':action==='restore'?'Réaffiché.':`Reporté jusqu’au ${new Date(until).toISOString()}.`)});
+ res.json({ok:true});
+}catch(e){next(e)}});
+router.post('/direction/insights/proposal',auth,requireRole('directeur'),async(req,res,next)=>{try{
+ const {id,fingerprint}=req.body||{};if(typeof id!=='string'||typeof fingerprint!=='string')return res.status(400).json({error:'Constat invalide.'});
+ const before=await planningHash(),alert=(await loadDirectionInsights()).find(a=>a.id===id);
+ if(!alert||alert.fingerprint!==fingerprint)return res.status(409).json({error:'Ce constat a changé. Actualisez avant de calculer.'});
+ if(!alert.canReplan)return res.status(400).json({error:'Ce constat doit d’abord être vérifié ; aucun recalcul automatique n’est proposé.'});
+ const proposal=await saveProposal(req.user,null,null,true);
+ if(before!==await planningHash()){await runSql('DELETE FROM planning_drafts WHERE id=?',[proposal.id]);return res.status(409).json({error:'Les données atelier ont changé pendant le calcul. Réessayez.'});}
+ proposal.insightSource={id:alert.id,fingerprint:alert.fingerprint,title:alert.title};
+ proposal.warnings.unshift('Proposition préparée à partir d’un constat : rien n’est publié sans votre confirmation. Vérifiez la compatibilité réelle et les délais.');
+ await transaction(async()=>{await runSql('UPDATE planning_drafts SET payload=? WHERE id=?',[JSON.stringify(proposal),proposal.id]);await insightJournal(req.user.id,alert,'proposal_created',`Brouillon ${proposal.id} ; expiration après 10 minutes.`)});
+ res.status(201).json({proposal});
+}catch(e){next(e)}});
+
 async function publishedAvailabilityConflicts(items) {
   const pieces=await getEnrichedPieces("WHERE p.planningValide = 1 AND p.statut NOT IN ('Clôturé','Refusé')");
   const saved=new Map((await queryAll('SELECT * FROM planning_published_segments')).map(r=>[r.opId,r]));
@@ -288,7 +336,7 @@ async function prepareDirectionAction(user,input) {
 }
 // Annulation explicite sans toucher aux données métier, réservée au créateur.
 router.delete('/direction/drafts/:id',auth,requireRole('directeur'),async(req,res,next)=>{try{
- const deleted=await queryOne('DELETE FROM planning_drafts WHERE id=? AND createdBy=? RETURNING id',[req.params.id,req.user.id]);
+ const deleted=await transaction(async()=>{const row=await queryOne('DELETE FROM planning_drafts WHERE id=? AND createdBy=? RETURNING payload',[req.params.id,req.user.id]);if(!row)return null;let source;try{source=JSON.parse(row.payload).insightSource}catch{}if(source?.id&&source?.fingerprint&&source?.title)await insightJournal(req.user.id,source,'proposal_cancelled',`Brouillon ${req.params.id} annulé.`);return row});
  if(!deleted)return res.status(404).json({error:'Aperçu introuvable ou déjà utilisé.'});res.json({ok:true});
 }catch(e){next(e)}});
 router.delete('/direction/suivi-previews/:id',auth,requireRole('directeur','chef'),async(req,res,next)=>{try{
@@ -558,6 +606,12 @@ router.post('/direction/assistant',auth,requireRole('directeur'),async(req,res,n
    let conversationSaved=null;
    if(conversationId){try{await directionConversations.save(req.user.id,conversationId,question,answer);conversationSaved=true}catch{conversationSaved=false}}
    return res.json({answer,conversationSaved,proposal:null,directionAction:null,actionError:'',pieceIds:[],machineIds:[]});
+  }
+  if(/\battention\b/.test(plainQuestion)&&/\b(?:merite|surveiller|aujourd.hui|priorit|remarque|important)\w*/.test(plainQuestion)&&!/\b(?:supprim|ajout|creer|confirme|publie|desactiv)\w*/.test(plainQuestion)){
+   const view=await directionInsightView(req.user),shown=view.alerts.slice(0,8);
+   const answer=shown.length?`Voici les points détectés dans les données enregistrées :\n\n${shown.map((a,i)=>`${i+1}. **${a.title}** — ${a.facts.join(' ')} ${a.risks[0]||''}`).join('\n\n')}\n\n${view.alerts.length>shown.length?`${view.alerts.length-shown.length} autre(s) constat(s) sont visibles dans « Léa a remarqué ». `:''}Ces constats ne confirment pas la présence physique ni la livraison réelle.`:'Aucun des points surveillés n’est actuellement détecté dans les données enregistrées. Cela ne garantit pas l’absence de problème.';
+   let conversationSaved=null;if(conversationId){try{await directionConversations.save(req.user.id,conversationId,question,answer);conversationSaved=true}catch{conversationSaved=false}}
+   return res.json({answer,conversationSaved,proposal:null,directionAction:null,actionError:'',pieceIds:[...new Set(shown.flatMap(a=>a.pieceIds||[]))].slice(0,8),machineIds:[...new Set(shown.map(a=>a.machineId).filter(Boolean))].slice(0,8)});
   }
   const allPieces=await getEnrichedPieces();
   const pieces=allPieces.filter(p=>!p.archived&&!['Clôturé','Refusé'].includes(p.statut));
@@ -965,6 +1019,7 @@ router.post('/planning/drafts/:id/publish', auth, requireRole('directeur', 'chef
       await runSql('INSERT INTO planning_published_segments (opid, fingerprint, segmentsjson) VALUES (?, ?, ?) ON CONFLICT (opid) DO UPDATE SET fingerprint=excluded.fingerprint, segmentsjson=excluded.segmentsjson',
         [item.opId, segmentFingerprint(op), JSON.stringify(item.segments)]);
     }
+    if(plan.insightSource?.id&&plan.insightSource?.fingerprint&&plan.insightSource?.title)await insightJournal(draft.createdBy,plan.insightSource,'proposal_published',`Brouillon ${draft.id} publié par ${req.user.nom} ; ${updated.size} OF.`);
     await runSql('DELETE FROM planning_drafts WHERE id = ?', [draft.id]);
   });
   await logAudit(req.user,'PLANNING PUBLIÉ',`${updated.size} OF · brouillon ${draft.id}`);
