@@ -6,7 +6,7 @@ export default function SuiviResume({piece}){
   <strong className="text-cyan-200">Suivi déclaré</strong>
   <p>Usinées : {show(s.usinees)} · Finies : {show(s.finies)} · Livrées : {show(s.livrees)} · Total : {piece.quantitePrevue}</p>
   <p>Restent à finir : {s.finies==null?'à préciser':s.finies>piece.quantitePrevue?'à vérifier':piece.quantitePrevue-s.finies} · Restent à livrer : {s.livrees==null?'à préciser':s.livrees>piece.quantitePrevue?'à vérifier':piece.quantitePrevue-s.livrees}</p>
-  {s.etape&&<p>Étape : {s.etape}</p>}{s.operateurs&&<p>Opérateurs indiqués : {s.operateurs}</p>}{s.delaiEstime&&<p>Fin estimée : {s.delaiEstime}</p>}
+  {s.dateDebutDeclaree&&<p>Début déclaré : {s.dateDebutDeclaree} (historique, non planifié)</p>}{s.etape&&<p>Étape : {s.etape}</p>}{s.operateurs&&<p>Opérateurs indiqués : {s.operateurs}</p>}{s.delaiEstime&&<p>Fin estimée : {s.delaiEstime}</p>}
   <p className="text-slate-400">Ces indications ne modifient ni les étapes, ni le planning, ni les affectations.</p>
  </div>
 }

@@ -537,8 +537,8 @@ async function createPieceFromInput(req, b, options = {}) {
       const checked=require('../services/intakeQuantities').validateIntakeQuantities({total:quantitePrevue,usinees:d.usinees,finies:d.finies,livrees:d.livrees});
       if(checked.error)throw Object.assign(new Error(checked.error),{status:400});
       const q=checked.values;
-      await runSql('INSERT INTO of_suivi_declare (pieceid,quantiteusinee,quantitefinie,quantitelivree,etape,indicationsoperateurs,delaiestime,updatedatms,updatedbyid) VALUES (?,?,?,?,?,?,?,?,?)',
-        [id,q.usinees,q.finies,q.livrees,String(d.etape||'').slice(0,500),String(d.operateurs||'').slice(0,500),String(d.delaiEstime||'').slice(0,160),Date.now(),req.user.id]);
+      await runSql('INSERT INTO of_suivi_declare (pieceid,quantiteusinee,quantitefinie,quantitelivree,etape,indicationsoperateurs,delaiestime,updatedatms,updatedbyid,datedebutdeclaree) VALUES (?,?,?,?,?,?,?,?,?,?)',
+        [id,q.usinees,q.finies,q.livrees,String(d.etape||'').slice(0,500),String(d.operateurs||'').slice(0,500),String(d.delaiEstime||'').slice(0,160),Date.now(),req.user.id,String(d.dateDebutDeclaree||'')]);
     }
 
     // Save optional client drawing (photo or PDF) in /uploads/<OF-ID>/client/

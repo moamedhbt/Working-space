@@ -18,8 +18,8 @@ export default function DirectionNewOfPreview({of,onCreated}){
   <p className="font-semibold text-white">{of.nom} · {of.client||'client à préciser'} · {of.quantitePrevue} pièces</p>
   <p>Délai : {of.delai||'à préciser'} · Matière : {of.matiere} · Urgence : {of.urgence}</p>
   {(of.operations||[]).map((o,i)=><p key={i}>• {o.libelle} — {o.estSousTraitance?'sous-traitance':(o.machineNom||'machine à préciser')}{!o.estSousTraitance&&` · ~${o.tempsPrevuMin} min estimées`}</p>)}
-  <p>Temps estimé : {of.estimate?.tempsTotalMin||0} min. À vérifier, ce n’est pas une garantie.</p>
-  {of.suiviInitial&&<div><p>Usinées : {of.suiviInitial.usinees??'à préciser'} · Finies : {of.suiviInitial.finies??'à préciser'} · Livrées : {of.suiviInitial.livrees??'à préciser'}</p><p>Étape : {of.suiviInitial.etape||'à préciser'} · Opérateurs indiqués : {of.suiviInitial.operateurs||'à préciser'} · Fin estimée : {of.suiviInitial.delaiEstime||'à préciser'}</p></div>}
+  <p>Temps indicatif pour la quantité totale : {of.estimate?.tempsTotalMin||0} min. Ce n’est ni le temps restant ni une garantie.</p>
+  {of.suiviInitial&&<div>{of.suiviInitial.dateDebutDeclaree&&<p>Début déclaré : {of.suiviInitial.dateDebutDeclaree} (historique, non planifié)</p>}<p>Usinées : {of.suiviInitial.usinees??'à préciser'} · Finies : {of.suiviInitial.finies??'à préciser'} · Livrées : {of.suiviInitial.livrees??'à préciser'}</p><p>Étape : {of.suiviInitial.etape||'à préciser'} · Opérateurs indiqués : {of.suiviInitial.operateurs||'à préciser'} · Fin estimée : {of.suiviInitial.delaiEstime||'à préciser'}</p></div>}
   <p className="text-amber-200">La création enregistre ces indications, mais ne modifie pas le planning ni les affectations. Vérifiez les étapes et quantités avant publication du planning.</p>
   {(of.warnings||[]).map((w,i)=><p key={i} className="text-amber-200">{w}</p>)}
   {error&&<p role="alert" className="text-red-200">{error}</p>}
