@@ -537,13 +537,13 @@ async function callConfiguredAiRaw({ promptText, buffer = null, mimeType = 'imag
 
   const isQwenProvider = provider === 'qwen' || provider === 'qwen_us' || provider === 'qwen_cn';
 
-  const callOpenAiStyle = async (thinkingOpt, tokensCap = maxTokens) => {
+  const callOpenAiStyle = async (thinkingOpt, tokensCap = maxTokens, useJsonMode = true) => {
     const payload = {
       model,
       max_tokens: Math.max(4096, Number(tokensCap) || 8192),
       messages: conversational ? [{role:'system',content:promptText}, ...assembledTurns.map(t=>({role:t.role,content:t.text}))] : [{ role: 'user', content: contentParts }]
     };
-    if (expectJson && (provider === 'openai' || isQwenProvider)) {
+    if (expectJson && useJsonMode && (provider === 'openai' || isQwenProvider || (provider === 'openrouter' && conversational))) {
       payload.response_format = { type: 'json_object' };
     }
     if (isQwenProvider && thinkingOpt !== 'omit') {
@@ -575,7 +575,7 @@ async function callConfiguredAiRaw({ promptText, buffer = null, mimeType = 'imag
   if (!attempt.ok && (attempt.status === 400 || attempt.status === 422)) {
     const errTxt = String(attempt.json?.error?.message || '');
     const safeCap = /max_tokens|token/i.test(errTxt) ? 4096 : maxTokens;
-    attempt = await callOpenAiStyle('omit', safeCap);
+    attempt = await callOpenAiStyle('omit', safeCap, !(provider === 'openrouter' && conversational));
   }
   if (!attempt.ok) throw new Error(friendlyAiError(attempt.json?.error?.message || `${provider} HTTP ${attempt.status}`, model, provider));
   const choice0 = attempt.json?.choices?.[0] || {};

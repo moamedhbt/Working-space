@@ -14,7 +14,7 @@ const {callConfiguredAiRaw}=require('../src/services/planAnalyzer');
   assert.equal(answer.data.answer,'ok');
   if(provider==='gemini'){assert.equal(sent.systemInstruction.parts[0].text,'Instructions système');assert.deepStrictEqual(sent.contents.map(m=>m.role),['user','model','user']);assert(sent.contents[2].parts[0].text.includes('fraiseuse'));}
   else if(provider==='anthropic'){assert.equal(sent.system,'Instructions système');assert.deepStrictEqual(sent.messages.map(m=>m.role),['user','assistant','user']);assert(sent.messages[2].content.includes('fraiseuse'));}
-  else{assert.deepStrictEqual(sent.messages.map(m=>m.role),['system','user','assistant','user']);assert(sent.messages[3].content.includes('fraiseuse'));}
+  else{assert.deepStrictEqual(sent.messages.map(m=>m.role),['system','user','assistant','user']);assert(sent.messages[3].content.includes('fraiseuse'));if(provider==='openrouter')assert.equal(sent.response_format?.type,'json_object');}
   await callConfiguredAiRaw({promptText:'Ancien appel',overrideConfig});
   if(provider==='gemini')assert.equal(sent.contents[0].parts[0].text,'Ancien appel');
   else if(provider==='anthropic')assert.equal(sent.messages[0].content[0].text,'Ancien appel');
