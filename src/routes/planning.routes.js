@@ -39,7 +39,7 @@ function parseMinutesDiff(debutStr, finStr) {
 // Legacy health check only. Workshop data is served by the authenticated /tv/board.
 router.get('/tv', (req, res) => {
   res.set('Cache-Control', 'no-store');
-  res.json({ ok: true, version: 'direction-suivi-5' });
+  res.json({ ok: true, version: 'direction-suivi-6' });
 });
 
 // Dedicated, read-only display projection. Never expose drafts, prices or file details.
