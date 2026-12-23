@@ -39,7 +39,7 @@ function parseMinutesDiff(debutStr, finStr) {
 // Legacy health check only. Workshop data is served by the authenticated /tv/board.
 router.get('/tv', (req, res) => {
   res.set('Cache-Control', 'no-store');
-  res.json({ ok: true, version: 'direction-suivi-4' });
+  res.json({ ok: true, version: 'direction-suivi-5' });
 });
 
 // Dedicated, read-only display projection. Never expose drafts, prices or file details.
@@ -694,7 +694,7 @@ router.post('/direction/assistant',auth,requireRole('directeur'),async(req,res,n
     else if(data.travailDejaCommence && (!data.suiviInitial || typeof data.suiviInitial!=='object'))actionError='Précisez les informations déjà connues sur son avancement.';
     else {const userTurns=[...history.filter(x=>x.role==='user').map(x=>x.text),question];
       const safeData=require('../services/directionIntakeGuard').guardNewOf(data,userTurns);
-      const built=await buildNewOfPreview(req.user,{...safeData,suiviInitial:safeData.travailDejaCommence?safeData.suiviInitial:null});if(built.error)actionError=built.error;else newOf=built.preview;}
+      const built=await buildNewOfPreview(req.user,{...safeData,suiviInitial:safeData.travailDejaCommence?safeData.suiviInitial:null});if(built.error)actionError=built.error;else {newOf=built.preview;if(safeData._uncertainOperations)newOf.warnings.unshift('Une étape incertaine a été laissée à préciser : vérifiez-la avant confirmation.');if(safeData._missingExternal)newOf.warnings.unshift('Une sous-traitance a été mentionnée dans la conversation mais aucune étape externe ne figure dans cet aperçu : vérifiez avant confirmation.');}}
     data.answer=newOf?'Voici la commande à vérifier. Rien ne sera créé sans votre confirmation.':'Je ne peux pas encore préparer cette création. Voir la précision ci-dessous.';
   }
   if(data.action==='suivi_of'){try{suivi=await prepareSuivi(req.user,{...(data.suivi||{}),pieceId:data.pieceId})}catch(e){actionError=e.message}}

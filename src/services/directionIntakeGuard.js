@@ -16,7 +16,17 @@ function explicitDate(date,turns){
  return turns.some(v=>{const t=norm(v),match=re.exec(t);if(!match)return false;const near=t.slice(Math.max(0,match.index-40),match.index+match[0].length+25);return /debut|commenc|demarr/.test(near)&&!/date du point|point du/.test(near)});
 }
 function guardNewOf(data,turns){
- const out={...data};if(Array.isArray(data.operations))out.operations=data.operations.map(o=>o?.estSousTraitance===true&&!supportedExternalLabel(o.libelle,turns)?{...o,libelle:'Sous-traitance — opération à préciser'}:o);
+ const out={...data};let uncertain=false;
+ if(Array.isArray(data.operations))out.operations=data.operations.map(o=>{
+  if(o?.estSousTraitance===true&&!supportedExternalLabel(o.libelle,turns)){uncertain=true;return {...o,libelle:'Sous-traitance — opération à préciser'};}
+  if(typeof o?.libelle==='string'&&/a confirmer|non confirme|pas confirme|incertain/i.test(norm(o.libelle))){
+   uncertain=true;const known=o.libelle.split(/\s*(?:\+|\/|,|;)\s*/).filter(part=>!/a confirmer|non confirme|pas confirme|incertain/i.test(norm(part))).join(' + ').trim();
+   return {...o,libelle:known||'Étape à préciser'};
+  }
+  return o;
+ });
+ out._uncertainOperations=uncertain;
+ out._missingExternal=turns.some(t=>/sous[ -]?traitance|soutritance/i.test(norm(t)))&&!out.operations?.some(o=>o?.estSousTraitance===true);
  if(data.suiviInitial&&typeof data.suiviInitial==='object'){
   out.suiviInitial={...data.suiviInitial};if(out.suiviInitial.dateDebutDeclaree&&!explicitDate(out.suiviInitial.dateDebutDeclaree,turns))out.suiviInitial.dateDebutDeclaree='';
  }
