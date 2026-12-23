@@ -470,6 +470,7 @@ async function restoreDBFromBuffer(buffer) {
   }
   await transaction(async () => {
     await runSql('DELETE FROM ai_suivi_previews');
+    await runSql('DELETE FROM direction_insight_push');
     for (const table of [...RESTORE_ORDER].reverse()) {
       await runSql(`DELETE FROM ${table}`);
     }

@@ -79,4 +79,15 @@ function buildInsights({machines=[],pieces=[],users=[],unavailable=[],saved=[],f
  }
  const rank={critique:0,haute:1,normale:2,information:3};return alerts.sort((a,b)=>(rank[a.priority]-rank[b.priority])||a.title.localeCompare(b.title,'fr')||a.id.localeCompare(b.id));
 }
-module.exports={buildInsights};
+async function loadDirectionInsights(){
+ const {queryAll,getEnrichedPieces,getSettings}=require('../db/database');
+ const [machines,pieces,users,unavailable,saved,failures,settings]=await Promise.all([
+  queryAll('SELECT * FROM machines ORDER BY id'),getEnrichedPieces(),
+  queryAll("SELECT id,nom,role,actif FROM users WHERE role='operateur' ORDER BY id"),
+  queryAll('SELECT * FROM planning_unavailability ORDER BY startDate,startTime,id'),
+  queryAll('SELECT * FROM planning_published_segments ORDER BY opId'),
+  queryAll("SELECT id,machineId,statut FROM pannes WHERE statut='Ouverte' ORDER BY id"),getSettings()
+ ]);
+ return buildInsights({machines,pieces,users,unavailable,saved,failures,settings,now:require('./workshopPlanner').wallNow()});
+}
+module.exports={buildInsights,loadDirectionInsights};

@@ -2,8 +2,8 @@
 const assert=require('assert'),http=require('http'),{spawn}=require('child_process'),{Client}=require('pg');
 const {createTestDb,dropTestDb,envFor}=require('./test-db-pg');
 (async()=>{let db,server,sql,fake;try{
- db=await createTestDb('atelier_direction_relay');const port=3601,base=`http://127.0.0.1:${port}`;let captured='',mode='normal';
- fake=http.createServer((req,res)=>{let b='';req.on('data',v=>b+=v);req.on('end',()=>{captured=b;res.writeHead(200,{'Content-Type':'application/json'});res.end(JSON.stringify({choices:[{message:{content:typeof mode==='object'?JSON.stringify(mode):mode==='normal'?JSON.stringify({answer:'Deux relais sont planifiés ; leur présence réelle reste à vérifier.',action:'none'}):mode==='plain'?'Les deux opérateurs sont prévus selon leurs horaires.':mode==='broken'?'{\"answer\":\"incomplet':mode==='think'?'<think>raisonnement interne</think>':null},finish_reason:'stop'}],usage:{prompt_tokens:50,completion_tokens:20,total_tokens:70}}))})});await new Promise(r=>fake.listen(0,'127.0.0.1',r));
+ db=await createTestDb('atelier_direction_relay');const port=3601,base=`http://127.0.0.1:${port}`;let captured='',mode='normal',attempts=0;
+ fake=http.createServer((req,res)=>{let b='';req.on('data',v=>b+=v);req.on('end',()=>{captured=b;res.writeHead(200,{'Content-Type':'application/json'});res.end(JSON.stringify({choices:[{message:{content:typeof mode==='object'?JSON.stringify(mode):mode==='recover'?(++attempts===1?'':JSON.stringify({answer:'Réponse récupérée.',action:'none'})):mode==='normal'?JSON.stringify({answer:'Deux relais sont planifiés ; leur présence réelle reste à vérifier.',action:'none'}):mode==='plain'?'Les deux opérateurs sont prévus selon leurs horaires.':mode==='broken'?'{\"answer\":\"incomplet':mode==='think'?'<think>raisonnement interne</think>':null},finish_reason:'stop'}],usage:{prompt_tokens:50,completion_tokens:20,total_tokens:70}}))})});await new Promise(r=>fake.listen(0,'127.0.0.1',r));
  server=spawn(process.execPath,['src/server.js'],{cwd:__dirname+'/..',env:{...process.env,...envFor(db.url),PORT:String(port)},stdio:'ignore'});
  let ready=false;for(let i=0;i<200;i++){try{if((await fetch(base+'/api/tv')).ok){ready=true;break}}catch{}await new Promise(r=>setTimeout(r,100))}assert(ready);
  sql=new Client({connectionString:db.url});await sql.connect();await sql.query("INSERT INTO pieces (id,nom,quantiteprevue,planningvalide) VALUES ('p-relay','Palier relais',100,1)");
@@ -22,6 +22,7 @@ const {createTestDb,dropTestDb,envFor}=require('./test-db-pg');
   if(next==='plain'){assert.equal(r.status,200);const value=await r.json();assert(value.unstructured);assert(value.answer.includes('aucune action'));assert(!value.proposal&&!value.approval&&!value.newOf&&!value.suivi&&!value.purchase&&!value.instruction&&!value.ofPriority);}
   else assert.equal(r.status,502,`format ${next} doit être refusé`);
  }
+ mode='recover';attempts=0;const recovered=await fetch(base+'/api/direction/assistant',{method:'POST',headers,body:JSON.stringify({question:'Explique le relais sans modification.',history:[]})});assert.equal(recovered.status,200);const recoveredData=await recovered.json();assert.equal(recoveredData.answer,'Réponse récupérée.');assert.equal(attempts,2);assert(!recoveredData.proposal&&!recoveredData.directionAction);
  mode='empty';const health=await fetch(base+'/api/admin/ai-settings/test',{method:'POST',headers,body:'{}'}).then(r=>r.json());assert.equal(health.ok,false,'un texte vide ne doit pas apparaître comme une connexion opérationnelle');
 
 

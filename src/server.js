@@ -150,6 +150,7 @@ initializeSafely().then(() => {
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`Atelier Manager Pro (Express + PostgreSQL) running on http://0.0.0.0:${PORT}`);
     maybeRestoreUploads();
+    if(process.env.INSIGHT_PUSH_DISABLED!=='1') require('./services/insightPushWorker').start();
   });
 }).catch(err => {
   console.error('Échec initialisation DB:', err);

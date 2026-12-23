@@ -39,7 +39,7 @@ function parseMinutesDiff(debutStr, finStr) {
 // Legacy health check only. Workshop data is served by the authenticated /tv/board.
 router.get('/tv', (req, res) => {
   res.set('Cache-Control', 'no-store');
-  res.json({ ok: true, version: 'direction-copilote-1' });
+  res.json({ ok: true, version: 'direction-copilote-2' });
 });
 
 // Dedicated, read-only display projection. Never expose drafts, prices or file details.
@@ -165,17 +165,7 @@ async function saveProposal(reqUser, priorityFirst = null, reassignment = null, 
   return {id, ...proposal};
 }
 // Constatations actives : lecture des données réelles, calcul déterministe, jamais d'action métier automatique.
-async function loadDirectionInsights(){
- const {buildInsights}=require('../services/directionInsights');
- const [machines,pieces,users,unavailable,saved,failures,settings]=await Promise.all([
-  queryAll('SELECT * FROM machines ORDER BY id'),getEnrichedPieces(),
-  queryAll("SELECT id,nom,role,actif FROM users WHERE role='operateur' ORDER BY id"),
-  queryAll('SELECT * FROM planning_unavailability ORDER BY startDate,startTime,id'),
-  queryAll('SELECT * FROM planning_published_segments ORDER BY opId'),
-  queryAll("SELECT id,machineId,statut FROM pannes WHERE statut='Ouverte' ORDER BY id"),getSettings()
- ]);
- return buildInsights({machines,pieces,users,unavailable,saved,failures,settings,now:require('../services/workshopPlanner').wallNow()});
-}
+const {loadDirectionInsights}=require('../services/directionInsights');
 async function insightJournal(owner,source,event,detail=''){
  await runSql('INSERT INTO direction_insight_journal (id,owner,alert_id,fingerprint,title,event,detail,created_ms) VALUES (?,?,?,?,?,?,?,?)',[crypto.randomUUID(),owner,source.id,source.fingerprint,source.title,event,String(detail).slice(0,1000),Date.now()]);
 }
@@ -186,7 +176,7 @@ async function directionInsightView(user){
   (suppressed?hidden:visible).push({...a,disposition:same?d.disposition:'new',untilMs:same?Number(d.until_ms)||0:0});}
  const current=new Map(alerts.map(a=>[a.id,a]));
  const history=(await queryAll('SELECT * FROM direction_insight_journal WHERE owner=? ORDER BY created_ms DESC,rowid DESC LIMIT 100',[user.id])).map(h=>({id:h.id,alertId:h.alert_id,title:h.title,event:h.event,detail:h.detail,atMs:Number(h.created_ms),stillDetected:current.has(h.alert_id),sameRevision:current.get(h.alert_id)?.fingerprint===h.fingerprint}));
- return {alerts:visible,hidden,history,generatedAt:new Date().toISOString(),timezone:'Africa/Algiers',limitations:['Constats calculés à partir des données enregistrées : aucun contrôle physique ni présence réelle.','Les créneaux historiques sans segments détaillés peuvent être projetés.','Actualisation tant que le tableau de bord est ouvert ; pas de surveillance hors connexion.']};
+ return {alerts:visible,hidden,history,generatedAt:new Date().toISOString(),timezone:'Africa/Algiers',limitations:['Constats calculés à partir des données enregistrées : aucun contrôle physique ni présence réelle.','Les créneaux historiques sans segments détaillés peuvent être projetés.','Les constats importants peuvent être envoyés aux appareils abonnés lorsque le serveur fonctionne ; la livraison n’est pas garantie.']};
 }
 router.get('/direction/insights',auth,requireRole('directeur'),async(req,res,next)=>{try{res.set('Cache-Control','no-store');res.json(await directionInsightView(req.user))}catch(e){next(e)}});
 router.post('/direction/insights/decision',auth,requireRole('directeur'),async(req,res,next)=>{try{
@@ -196,6 +186,7 @@ router.post('/direction/insights/decision',auth,requireRole('directeur'),async(r
  const until=action==='postpone_1h'?Date.now()+3600000:action==='postpone_24h'?Date.now()+86400000:0;
  const disposition=action==='ignore'?'ignored':action==='restore'?'active':'postponed';
  await transaction(async()=>{await runSql('INSERT INTO direction_insight_decisions (owner,alert_id,fingerprint,disposition,until_ms,updated_ms) VALUES (?,?,?,?,?,?) ON CONFLICT (owner,alert_id) DO UPDATE SET fingerprint=excluded.fingerprint,disposition=excluded.disposition,until_ms=excluded.until_ms,updated_ms=excluded.updated_ms',[req.user.id,id,fingerprint,disposition,until,Date.now()]);
+  await runSql('DELETE FROM direction_insight_push WHERE alert_id=? AND endpoint IN (SELECT endpoint FROM web_push_subscriptions WHERE userId=?)',[id,req.user.id]);
   await insightJournal(req.user.id,alert,action,action==='ignore'?'Masqué jusqu’à changement du constat.':action==='restore'?'Réaffiché.':`Reporté jusqu’au ${new Date(until).toISOString()}.`)});
  res.json({ok:true});
 }catch(e){next(e)}});
@@ -662,8 +653,16 @@ router.post('/direction/assistant',auth,requireRole('directeur'),async(req,res,n
   const actionInstructions=` Pour une demande explicite, tu peux préparer une action supplémentaire : action=operator_status avec operatorId exact et active booléen uniquement si le directeur demande d'activer ou désactiver son compte ; action=unavailability avec resourceType operator ou machine, resourceId exact, startDate, startTime, endDate, endTime, reason, uniquement si toutes les dates et heures sont clairement indiquées ; action=maintenance_done avec machineId exact et description uniquement si le directeur indique que l'entretien est déjà effectué, pas pour une intervention future. Pour signaler une panne, action=report_failure avec machineId et reason explicitement indiqués. Pour déclarer une panne réparée, action=resolve_failure avec machineId, uniquement si l'utilisateur indique clairement la réparation effectuée. Pour ajouter en fin de gamme une opération interne, action=add_operation avec pieceId, libelle, machineId, operatorId, tempsPrevuMin (entier en minutes), uniquement si tous sont explicitement fournis. Pour modifier uniquement son libellé, action=rename_operation avec operationId et libelle explicitement fourni. Ne devine jamais les valeurs manquantes ; demande une précision. Pour supprimer une étape, action=delete_operation avec operationId exact seulement si le directeur le demande explicitement. Pour modifier machine, opérateur et/ou durée fixe d'une étape, action=modify_operation avec operationId et operationChanges contenant uniquement machineId, operatorId, tempsPrevuMin explicitement fournis. Ne remplis jamais les valeurs non demandées. Pour renommer un opérateur, action=operator_rename avec operatorId exact et name explicitement demandé. Pour préparer un relais de deux opérateurs, action=relay_setup avec operationId exact et shifts=[{operatorId,start,end},{operatorId,start,end}] ; tous les noms et horaires doivent être explicites. Pour assigner seulement un opérateur à une étape en attente, choisis action=assign_operator avec operationId et operatorId exacts. Aucun mot de passe. Ne devine jamais un nom, une date, une heure, un opérateur, une intervention ou une confirmation. Si une donnée manque ou est ambiguë, pose une question et choisis none. Ces actions ne font que préparer un aperçu ; seule une confirmation humaine distincte peut les exécuter. Ajoute ces champs au JSON : operatorId, active, resourceType, resourceId, startDate, startTime, endDate, endTime, reason, description, name, shifts, libelle, operationChanges.`;
   const operatorToolInstructions=` L’interface de discussion peut ouvrir un outil de création d’opérateur lorsque le directeur le demande explicitement : le directeur remplit nom et identifiant, vérifie l’aperçu, puis saisit le mot de passe uniquement dans l’outil séparé et confirme ou annule. Tu ne crées jamais un compte toi-même et tu ne demandes jamais le mot de passe dans le chat. La suppression définitive d’un compte opérateur n’est pas disponible dans le chat : dis-le clairement. Ne transforme jamais une demande de suppression en désactivation ni en création ; la désactivation exige une demande explicite distincte et une confirmation. Si la personne demande ce que tu sais faire, distingue les outils disponibles de ceux qui ne le sont pas.`;
   const currentMessage=`Données atelier : ${JSON.stringify(context)}. Question actuelle : ${JSON.stringify(question)}`;
-  let response=await callConfiguredAiRaw({promptText:promptText+trackingInstructions+creationInstructions+actionInstructions+operatorToolInstructions,chatTurns:history,currentMessage,expectJson:true,deepThinking:false,maxTokens:2400});
+  const aiRequest={promptText:promptText+trackingInstructions+creationInstructions+actionInstructions+operatorToolInstructions,chatTurns:history,currentMessage,expectJson:true,deepThinking:false,maxTokens:2400};
+  let response;
+  try { response=await callConfiguredAiRaw(aiRequest); }
+  catch(e){if(e.status===429)throw e;return res.status(503).json({error:'Le fournisseur IA est temporairement indisponible. Aucun changement n’a été effectué ; réessayez.'});}
   if(!response)return res.status(503).json({error:'Aucun fournisseur IA actif. Configurez-en un dans Administration.'});
+  // Une seule nouvelle tentative si la première réponse est vide ou manifestement incomplète.
+  // Aucune action n'est préparée avant l'analyse et la validation de la réponse finale.
+  const invalid=r=>!(typeof r?.data?.answer==='string'&&r.data.answer.trim())&&!(typeof r?.text==='string'&&r.text.trim()&&!/[{}]/.test(r.text)&&!/^\s*\[/.test(r.text)&&!/```|<\/?think(?:ing)?>/i.test(r.text));
+  if(invalid(response)){try{const retry=await callConfiguredAiRaw(aiRequest);if(retry)response=retry}catch(e){if(e.status===429)throw e;}}
+
   let toolCoverage=null;
   if(response.data?.action==='search_history') {
     const raw=typeof response.data.searchText==='string'?response.data.searchText.trim().slice(0,100):'';
