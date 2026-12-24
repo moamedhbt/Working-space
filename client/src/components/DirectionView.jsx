@@ -155,6 +155,7 @@ export default function DirectionView({ state, user, reload, activePanel = 'over
     update();const timer=setInterval(update,5000);return()=>{active=false;clearInterval(timer)};
   },[activePanel,user?.role]);
   async function runGithubBackup(){try{await api('/api/admin/github-backup/run','POST');setGithubBackupStatus(await api('/api/admin/github-backup/status'))}catch(e){setBackupNotice(e.message||'Impossible de demander la sauvegarde.')}}
+  async function toggleGithubBackup(){const enable=!githubBackupStatus?.enabled;if(!window.confirm(enable?'Activer la copie automatique vers le dépôt privé configuré ?':'Désactiver les copies automatiques ? Un envoi déjà commencé peut se terminer.'))return;try{const value=await api('/api/admin/github-backup/enable','POST',{enabled:enable,confirm:true});setGithubBackupStatus(value);setBackupNotice(enable?'Activation enregistrée ; vérifiez qu’un envoi réussit.':'Copie automatique désactivée.')}catch(e){setBackupNotice(e.message||'Modification impossible.')}}
 
   function resetAiForm() {
     setEditingProfileId(null);
@@ -1797,11 +1798,12 @@ export default function DirectionView({ state, user, reload, activePanel = 'over
               </details>
               <div className="rounded border border-slate-600 bg-slate-900/50 p-2 text-slate-300 space-y-1" role="status">
                 <div className="font-semibold">Copie GitHub chiffrée : {!githubBackupStatus ? 'état indisponible' : !githubBackupStatus.enabled ? 'non activée' : githubBackupStatus.lastError ? 'échec — nouvelle tentative prévue' : githubBackupStatus.running ? 'en cours' : githubBackupStatus.pending ? 'en attente' : githubBackupStatus.lastSuccess ? 'dernier envoi réussi' : 'aucun envoi confirmé sur cette instance'}</div>
-                {githubBackupStatus&&!githubBackupStatus.enabled&&<div className="text-amber-300">Activation serveur nécessaire : dépôt GitHub privé dédié, jeton de sauvegarde et clé indépendante, puis configuration de l’hébergeur. Aucun secret ne doit être envoyé dans le chat.</div>}
+                {githubBackupStatus&&!githubBackupStatus.enabled&&<div className="text-amber-300">Dépôt privé dédié, jeton de sauvegarde et clé indépendante nécessaires sur l’hébergeur. Aucun secret ne doit être envoyé dans le chat.</div>}
                 {githubBackupStatus?.lastSuccess && <div>Dernier envoi confirmé sur cette instance : {new Date(githubBackupStatus.lastSuccess).toLocaleString('fr-FR')}</div>}
                 {githubBackupStatus?.lastError && <div className="text-amber-300">{githubBackupStatus.lastError}</div>}
                 <div>La copie part en arrière-plan : les toutes dernières modifications peuvent manquer, et l’état repart de zéro si le serveur redémarre. {githubBackupStatus?.restoreConfigured ? 'Récupération au démarrage configurée ; ne garantit pas les dernières actions.' : 'Récupération au démarrage non activée.'}</div>
                 {githubBackupStatus?.enabled && <button type="button" onClick={runGithubBackup} className="text-cyan-300 underline">Demander une copie maintenant</button>}
+                {githubBackupStatus&&<button type="button" onClick={toggleGithubBackup} className="ml-3 text-cyan-300 underline">{githubBackupStatus.enabled?'Désactiver la copie automatique':'Activer la copie automatique'}</button>}
               </div>
               {backupNotice && <div role="status" className="rounded border border-amber-500/40 bg-amber-500/10 p-2 text-amber-200">{backupNotice}</div>}
               {uploadsRestoreStatus && (

@@ -123,6 +123,8 @@ async function initializeSafely(){
   console.log('Démarrage Atelier : initialisation de la base PostgreSQL.');
   if(!process.env.DATABASE_URL)throw new Error('DATABASE_URL manquant : cette application nécessite PostgreSQL (plus de SQLite).');
   await initDB();
+  const backupChoice=await require('./db/database').queryOne('SELECT value FROM atelier_settings WHERE "key"=?',['backup_github_auto_active']);
+  if(backupChoice?.value==='1')githubBackup.setEnabled(true);else if(backupChoice?.value==='0')githubBackup.setEnabled(false);
   console.log('Démarrage Atelier : base PostgreSQL initialisée, ouverture du port.');
 }
 // Fichiers envoyés (photos, plans…) : sur un disque éphémère ils disparaissent à chaque déploiement.

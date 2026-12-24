@@ -44,6 +44,14 @@ router.post('/admin/uploads-restore/run',auth,requireRole('directeur'),async(req
 });
 router.get('/admin/github-backup/status',auth,requireRole('directeur'),(req,res)=>res.json(githubBackup.state()));
 router.post('/admin/github-backup/run',auth,requireRole('directeur'),(req,res)=>{if(!githubBackup.state().enabled)return res.status(409).json({error:'Sauvegarde GitHub non activée sur le serveur.'});githubBackup.changed();res.status(202).json(githubBackup.state())});
+router.post('/admin/github-backup/enable',auth,requireRole('directeur'),async(req,res,next)=>{try{
+ const enabled=req.body?.enabled;if(typeof enabled!=='boolean'||req.body?.confirm!==true)return res.status(400).json({error:'Confirmez explicitement le changement.'});
+ const requirements=githubBackup.state().requirements;
+ if(enabled&&(!requirements.privateRepository||!requirements.token||!requirements.independentKey))return res.status(409).json({error:'Configuration incomplète sur l’hébergeur : dépôt privé, accès et clé indépendante requis.'});
+ await runSql('INSERT INTO atelier_settings ("key",value) VALUES (?,?) ON CONFLICT ("key") DO UPDATE SET value=excluded.value',['backup_github_auto_active',enabled?'1':'0']);
+ githubBackup.setEnabled(enabled);await logAudit(req.user,enabled?'SAUVEGARDE AUTO ACTIVÉE':'SAUVEGARDE AUTO DÉSACTIVÉE','Choix explicite Direction ; la sauvegarde peut échouer ou être retardée.');res.json(githubBackup.state());
+}catch(e){next(e)}});
+
 
 const ALLOWED_ROLES = ['directeur', 'chef', 'be', 'operateur', 'tv'];
 
