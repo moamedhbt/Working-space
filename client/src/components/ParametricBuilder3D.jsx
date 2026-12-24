@@ -310,6 +310,8 @@ export default function ParametricBuilder3D({ piece, onPublishToOf, onReload, us
   const [validatedByBe, setValidatedByBe] = useState(false);
   const [publishing, setPublishing] = useState(false);
   const [applyingFiche, setApplyingFiche] = useState(false);
+  const [fichePreview, setFichePreview] = useState(null);
+  useEffect(()=>setFichePreview(null),[piece?.id]);
   const [savingStudio, setSavingStudio] = useState(false);
   const [statusMsg, setStatusMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
@@ -1307,20 +1309,20 @@ export default function ParametricBuilder3D({ piece, onPublishToOf, onReload, us
   }
 
   async function applyFicheToOf(replaceOperations = false) {
-    if (!piece || !fiche) return;
-    setApplyingFiche(true);
-    setErrorMsg('');
-    try {
-      await api(`/api/pieces/${piece.id}/apply-fiche-ia`, 'POST', { ficheTechnique: fiche, replaceOperations });
-      setStatusMsg(replaceOperations
-        ? `Fiche technique + gamme d'opérations appliquées à ${piece.id}.`
-        : `Matière et tolérances appliquées à ${piece.id}.`);
-      if (onReload) onReload();
-    } catch (e) {
-      setErrorMsg(e.message);
-    } finally {
-      setApplyingFiche(false);
-    }
+    if (!piece || !fiche || applyingFiche) return;
+    setApplyingFiche(true);setErrorMsg('');setFichePreview(null);
+    try {const preview=await api(`/api/pieces/${piece.id}/fiche-ia-preview`,'POST',{ficheTechnique:fiche,replaceOperations});setFichePreview(preview);}
+    catch(e){setErrorMsg(e.message)}finally{setApplyingFiche(false)}
+  }
+  async function confirmFiche(){
+    if(!fichePreview||applyingFiche)return;setApplyingFiche(true);setErrorMsg('');
+    try{const p=fichePreview;const r=await api(`/api/pieces/${p.pieceId}/apply-fiche-ia`,'POST',{previewId:p.id});setFichePreview(null);setStatusMsg(r.operationsApplied?`Fiche et gamme confirmées pour ${p.pieceId}.`:`Fiche confirmée pour ${p.pieceId}.`);if(onReload)onReload();}
+    catch(e){setErrorMsg(e.message)}finally{setApplyingFiche(false)}
+  }
+  async function cancelFiche(){
+    if(!fichePreview||applyingFiche)return;setApplyingFiche(true);setErrorMsg('');
+    try{const p=fichePreview;await api(`/api/pieces/${p.pieceId}/fiche-ia-preview/${p.id}`,'DELETE');setFichePreview(null);setStatusMsg('Aperçu annulé, aucune modification.');}
+    catch(e){setErrorMsg(e.message)}finally{setApplyingFiche(false)}
   }
 
   async function downloadFile(format) {
@@ -1636,7 +1638,7 @@ export default function ParametricBuilder3D({ piece, onPublishToOf, onReload, us
                   onClick={() => applyFicheToOf(false)}
                   className="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] cursor-pointer"
                 >
-                  Appliquer Matière & Tolérances
+                  Préparer Matière & Tolérances
                 </button>
                 <button
                   type="button"
@@ -1644,12 +1646,20 @@ export default function ParametricBuilder3D({ piece, onPublishToOf, onReload, us
                   onClick={() => applyFicheToOf(true)}
                   className="px-2.5 py-1 rounded bg-purple-600 hover:bg-purple-500 text-white text-[11px] font-semibold cursor-pointer"
                 >
-                  + Appliquer la Gamme à {piece.id}
+                  + Préparer la Gamme pour {piece.id}
                 </button>
               </div>
             )}
           </div>
 
+          {fichePreview&&<section className="rounded-lg border border-amber-500/60 bg-slate-950 p-3 text-xs text-slate-200 space-y-2" aria-label="Aperçu fiche BE">
+            <strong className="block text-amber-200">À vérifier · {fichePreview.pieceId} · rien n’est encore modifié</strong>
+            <p>Matière : {fichePreview.materialBefore||'non renseignée'} → {fichePreview.materialAfter||'non renseignée'}</p>
+            <p>Qualité : {fichePreview.qualityBefore||'aucune'} → {fichePreview.qualityAfter||'aucune'}</p>
+            {fichePreview.replaceOperations&&<><p className="font-semibold">Gamme actuelle :</p>{fichePreview.operationsBefore.map((o,i)=><p key={i}>{o.libelle} · machine {o.machineId||'non affectée'} · opérateur {o.operateurId||'non affecté'} · {o.tempsPrevuMin} min · {o.statut}</p>)}<p className="font-semibold">Gamme proposée :</p>{fichePreview.operationsAfter.map((o,i)=><p key={i}>{o.libelle} · {o.machineNom} · opérateur {o.operateurId||'non affecté'} · {o.tempsPrevuMin} min estimées</p>)}</>}
+            {fichePreview.warnings.map((w,i)=><p className="text-amber-200" key={i}>{w}</p>)}
+            <div className="flex gap-3"><button type="button" disabled={applyingFiche} onClick={confirmFiche} className="rounded bg-emerald-700 px-3 py-2">Confirmer l’application</button><button type="button" disabled={applyingFiche} onClick={cancelFiche} className="underline">Annuler</button></div>
+          </section>}
           <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-2 text-[11px]">
             <div className="p-2 rounded bg-[#111821] border border-[#1E2A38]">
               <span className="text-slate-500 block">Pièce / Réf</span>

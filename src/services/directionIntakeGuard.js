@@ -6,7 +6,7 @@ function supportedExternalLabel(label,turns){
  let state=false;
  for(const text of turns){const t=norm(text),pos=t.indexOf(word);if(pos<0)continue;
   const near=t.slice(Math.max(0,pos-45),Math.min(t.length,pos+word.length+45));
-  state=!/a confirmer|non confirme|pas confirme|peut.etre|incertain|suppose|\?/.test(near);
+  state=!/a confirmer|non confirme|pas confirme|peut.etre|incertain|suppose|\?|\b(?:ne|pas|sans|jamais|non|aucune?)\b/.test(near);
  }
  return state;
 }
@@ -20,10 +20,26 @@ function quantitySupported(value,field,turns){
  if(value==null)return true;if(!Number.isSafeInteger(value)||value<0)return false;
  const label=field==='usinees'?'usin(?:e|ee|ees|age)|demi[ -]?fini(?:e|es)?':field==='finies'?'fini(?:e|es|s)?|termine(?:e|es|s)?':'livre(?:e|es|s)?';
  const number=String(value),re=new RegExp(`(?:\\b${number}\\b[^0-9\\n.]{0,24}\\b(?:${label})\\b|\\b(?:${label})\\b[^0-9\\n.]{0,24}\\b${number}\\b)`);
- return turns.some(v=>{let t=norm(v);if(field==='finies')t=t.replace(/demi[ -]?fini(?:e|es)?/g,'');return re.test(t)});
+ return turns.some(v=>{let t=norm(v);if(/[?]|\b(?:non|correction|corrige|plutot|erreur|pas)\b/.test(t))return false;if(field==='finies')t=t.replace(/demi[ -]?fini(?:e|es)?/g,'');return re.test(t)});
+}
+// Ne réutiliser que la section portant le client cible lorsqu'un même message
+// énumère plusieurs commandes identifiées (AQS : … TMM : …).
+function scopeTurns(turns,data){
+ const target=norm(data?.client).trim();return turns.flatMap(raw=>{
+  const text=String(raw||'');let headers=[...text.matchAll(/(?:^|[.\n;]\s*|\b\d+[.)]\s*)([A-Z][A-Z0-9]{1,12})\s*:/gm)];
+  if(headers.length<2)headers=[...text.matchAll(/(?:^|\n)\s*\d+[.)]\s*([A-Z][A-Z0-9]{1,12})\b/gm)];
+  if(headers.length<2)return [text];
+  if(!target)return [];
+  const chunks=headers.map((h,i)=>({name:norm(h[1]),text:text.slice(h.index,headers[i+1]?.index??text.length)}));
+  const matches=chunks.filter(x=>x.name===target);if(matches.length<=1)return matches.map(x=>x.text);
+  // Même client, plusieurs commandes : il faut un nom distinctif explicite.
+  const words=norm(data?.nom).split(/[^a-z0-9]+/).filter(x=>x.length>=4&&!['piece','pieces','commande','contrat'].includes(x)&&x!==target);
+  const named=matches.filter(x=>words.some(w=>norm(x.text).includes(w)));
+  return named.length===1?[named[0].text]:[];
+ });
 }
 function guardNewOf(data,turns){
- const out={...data};let uncertain=false;
+ const out={...data};let uncertain=false;turns=scopeTurns(turns,data);
  // Complète uniquement un délai numérique explicitement associé à une fin ou livraison.
  if(!out.delai){for(const text of [...turns].reverse()){const match=norm(text).match(/(?:fin(?:\s+visee)?|delai|livraison)\s*(?::|le|au)?\s*(\d{1,2})[/.\-](\d{1,2})[/.\-](\d{4})/);if(match){const candidate=`${match[3]}-${match[2].padStart(2,'0')}-${match[1].padStart(2,'0')}`;const ms=Date.parse(candidate+'T00:00:00Z');if(Number.isFinite(ms)&&new Date(ms).toISOString().slice(0,10)===candidate)out.delai=candidate;break}}}
 
@@ -42,4 +58,4 @@ function guardNewOf(data,turns){
  }
  return out;
 }
-module.exports={guardNewOf,explicitDate,supportedExternalLabel,quantitySupported};
+module.exports={guardNewOf,explicitDate,supportedExternalLabel,quantitySupported,scopeTurns};

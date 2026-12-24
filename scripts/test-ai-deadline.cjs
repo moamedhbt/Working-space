@@ -1,0 +1,5 @@
+'use strict';const assert=require('assert');const db=require.resolve('../src/db/database'),usage=require.resolve('../src/services/aiUsage');
+require.cache[db]={id:db,filename:db,loaded:true,exports:{getAiSettings:async()=>({}),getAiProfileById:async()=>null,queryAll:async()=>[]}};
+require.cache[usage]={id:usage,filename:usage,loaded:true,exports:{trackedFetch:async(url,options)=>new Promise((resolve,reject)=>{if(options.signal?.aborted)return reject(options.signal.reason);options.signal?.addEventListener('abort',()=>reject(options.signal.reason),{once:true})})}};
+const {callConfiguredAiRaw}=require('../src/services/planAnalyzer');
+(async()=>{const hold=setTimeout(()=>{},2000);const start=Date.now();await assert.rejects(callConfiguredAiRaw({promptText:'test',chatTurns:[],currentMessage:'test',expectJson:true,timeoutMs:80,overrideConfig:{provider:'openrouter',apiKey:'test',model:'test'}}),e=>e.name==='TimeoutError'||e.name==='AbortError');clearTimeout(hold);assert(Date.now()-start<2000);console.log('✅ IA : délai plafonné sans action métier, fournisseur lent simulé');})().catch(e=>{console.error(e);process.exitCode=1});

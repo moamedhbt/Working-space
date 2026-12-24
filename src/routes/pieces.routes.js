@@ -999,70 +999,58 @@ router.put('/pieces/:id/be-studio', auth, requireRole('directeur', 'be', 'chef')
   res.json({ ok: true });
 });
 
-router.post('/pieces/:id/apply-fiche-ia', auth, requireRole('directeur', 'be', 'chef'), async (req, res) => {
-  const { id } = req.params;
-  const piece = await queryOne('SELECT * FROM pieces WHERE id = ?', [id]);
-  if (!piece) return res.status(404).json({ error: 'OF introuvable' });
-
-  const { ficheTechnique = {}, replaceOperations = false } = req.body || {};
-  const machines = await queryAll('SELECT * FROM machines WHERE actif = 1');
-
-  const mat = [ficheTechnique.material, ficheTechnique.rawStock].filter(Boolean).join(' · ');
-  const qualityParts = [
-    ...(Array.isArray(ficheTechnique.criticalTolerances) && ficheTechnique.criticalTolerances.length
-      ? [`Tolérances : ${ficheTechnique.criticalTolerances.join(', ')}`] : []),
-    ...(Array.isArray(ficheTechnique.specialNotes) && ficheTechnique.specialNotes.length
-      ? [`Notes : ${ficheTechnique.specialNotes.join(' | ')}`] : [])
-  ];
-  const notesQualite = qualityParts.join(' — ');
-
-  await transaction(async () => {
-    if (mat || notesQualite || replaceOperations) {
-      await runSql('UPDATE pieces SET planningValide = 0, chefValide = 0, beValide = 0, beNonRequis = 0 WHERE id = ?', [id]);
-    }
-    if (mat) {
-      await runSql('UPDATE pieces SET matiere = ? WHERE id = ?', [mat, id]);
-    }
-    if (notesQualite) {
-      const merged = piece.notesQualite ? `${piece.notesQualite} | ${notesQualite}` : notesQualite;
-      await runSql('UPDATE pieces SET notesQualite = ? WHERE id = ?', [merged, id]);
-    }
-    if (replaceOperations && Array.isArray(ficheTechnique.suggestedOperations) && ficheTechnique.suggestedOperations.length > 0) {
-      const hasStarted = await queryOne("SELECT id FROM operations WHERE pieceId = ? AND statut != 'En attente'", [id]);
-      if (!hasStarted) {
-        await runSql('DELETE FROM operations WHERE pieceId = ?', [id]);
-        for (let idx = 0; idx < ficheTechnique.suggestedOperations.length; idx++) {
-          const op = ficheTechnique.suggestedOperations[idx];
-          const tLow = String(op.typeMachine || '').toLowerCase();
-          const m = machines.find(x => (x.type || '').toLowerCase().includes(tLow)) || machines[0];
-          const reg = Math.max(0, parseInt(op.tempsReglageMin ?? 20, 10) || 0);
-          const unit = Math.max(0, Number(op.tempsUnitaireMin ?? 10) || 0);
-          const planned = computeOpPlannedMin(reg, unit, piece.quantitePrevue, 60);
-          await runSql(
-            `INSERT INTO operations (id, pieceId, ordre, libelle, machineId, operateurId, tempsReglageMin, tempsUnitaireMin, tempsPrevuMin, statut)
-             VALUES (?,?,?,?,?,?,?,?,?,'En attente')`,
-            [
-              `op_${id}_${(idx + 1) * 10}_${Math.floor(Math.random() * 1000)}`,
-              id,
-              (idx + 1) * 10,
-              String(op.libelle || `Opération ${idx + 1}`).trim(),
-              m?.id || piece.machineId,
-              piece.operateurId,
-              reg,
-              unit,
-              planned
-            ]
-          );
-        }
-      }
-    }
-    await syncPieceFromOperations(id);
-  });
-
-  await logAudit(req.user, 'FICHE IA APPLIQUÉE', `${id} · Matière / Tolérances${replaceOperations ? ' + Gamme' : ''}`);
-  await logPieceEvent(id, req.user, 'fiche_ia', 'Fiche technique IA appliquée à l’OF', `${mat || ''}${notesQualite ? ` · ${notesQualite}` : ''}`);
-  res.json({ ok: true });
-});
+// L'IA ne modifie jamais une gamme directement : aperçu enregistré et confirmation séparée.
+async function beFicheState(id,lock=false){
+ const piece=await queryOne(`SELECT * FROM pieces WHERE id=?${lock?' FOR UPDATE':''}`,[id]);if(!piece)throw Object.assign(new Error('OF introuvable.'),{status:404});
+ const operations=await queryAll(`SELECT * FROM operations WHERE pieceId=? ORDER BY ordre,id${lock?' FOR UPDATE':''}`,[id]);
+ const machines=await queryAll(`SELECT id,nom,type,actif,enPanne FROM machines ORDER BY id${lock?' FOR SHARE':''}`);
+ return {piece,operations,machines};
+}
+function beFichePlan(state,fiche,replace){
+ const clean=(v,max=500)=>typeof v==='string'?v.trim().slice(0,max):'';
+ const material=[clean(fiche?.material),clean(fiche?.rawStock)].filter(Boolean).join(' · ');
+ const quality=[...(Array.isArray(fiche?.criticalTolerances)&&fiche.criticalTolerances.length?[`Tolérances : ${fiche.criticalTolerances.map(x=>clean(x)).join(', ')}`]:[]),...(Array.isArray(fiche?.specialNotes)&&fiche.specialNotes.length?[`Notes : ${fiche.specialNotes.map(x=>clean(x)).join(' | ')}`]:[])].join(' — ');
+ const warnings=['La matière et les tolérances proposées doivent être vérifiées sur le plan. Les validations BE/Chef et le planning seront invalidés si des données changent.'];let next=[];
+ if(replace){
+  if(state.operations.some(x=>x.statut!=='En attente'))throw Object.assign(new Error('Gamme non remplacée : une opération a déjà démarré ou quitté l’attente.'),{status:409});
+  if(!Array.isArray(fiche?.suggestedOperations)||!fiche.suggestedOperations.length||fiche.suggestedOperations.length>30)throw Object.assign(new Error('Aucune gamme exploitable à appliquer.'),{status:400});
+  for(const op of fiche.suggestedOperations){
+   const ref=clean(op?.typeMachine,160).toLocaleLowerCase('fr');
+   const matches=state.machines.filter(m=>m.actif&&ref&&(String(m.type||'').toLocaleLowerCase('fr')===ref||String(m.nom||'').toLocaleLowerCase('fr')===ref));
+   if(matches.length!==1)throw Object.assign(new Error(`Machine absente ou ambiguë pour « ${clean(op?.libelle,120)||'étape'} » : précisez un nom ou type unique avant application.`),{status:400});
+   const reg=Number(op.tempsReglageMin),unit=Number(op.tempsUnitaireMin);
+   if(!Number.isSafeInteger(reg)||reg<0||reg>100000||!Number.isFinite(unit)||unit<0||unit>10000||op.tempsReglageMin==null||op.tempsUnitaireMin==null)throw Object.assign(new Error('Les durées de chaque étape doivent être renseignées et vérifiées.'),{status:400});
+   next.push({libelle:clean(op.libelle,120)||'Opération à préciser',machineId:matches[0].id,machineNom:matches[0].nom,operateurId:state.piece.operateurId||null,tempsReglageMin:reg,tempsUnitaireMin:unit,tempsPrevuMin:computeOpPlannedMin(reg,unit,state.piece.quantitePrevue,60)});
+  }
+  warnings.push('Toutes les étapes en attente ci-dessous seront remplacées. Vérifiez machine, opérateur et temps avant confirmation.');
+ }
+ return {pieceId:state.piece.id,replaceOperations:replace,materialBefore:state.piece.matiere||'',materialAfter:material||state.piece.matiere||'',qualityBefore:state.piece.notesQualite||'',qualityAfter:quality?[state.piece.notesQualite,quality].filter(Boolean).join(' | '):state.piece.notesQualite||'',operationsBefore:state.operations.map(o=>({id:o.id,libelle:o.libelle,machineId:o.machineId,operateurId:o.operateurId,tempsPrevuMin:o.tempsPrevuMin,statut:o.statut})),operationsAfter:next,warnings};
+}
+router.post('/pieces/:id/fiche-ia-preview',auth,requireRole('directeur','be','chef'),async(req,res,next)=>{try{
+ const state=await beFicheState(req.params.id),plan=beFichePlan(state,req.body?.ficheTechnique||{},req.body?.replaceOperations===true);
+ if(JSON.stringify(plan).length>100000)return res.status(400).json({error:'Fiche trop volumineuse.'});
+ const id=require('crypto').randomUUID(),now=Date.now();await runSql('DELETE FROM be_fiche_previews WHERE expiresatms < ?',[now]);
+ await runSql('INSERT INTO be_fiche_previews (id,userid,pieceid,baseline,payload,expiresatms) VALUES (?,?,?,?,?,?)',[id,req.user.id,req.params.id,JSON.stringify(state),JSON.stringify(plan),now+600000]);
+ res.json({id,...plan});
+}catch(e){next(e)}});
+router.delete('/pieces/:id/fiche-ia-preview/:previewId',auth,requireRole('directeur','be','chef'),async(req,res,next)=>{try{const row=await queryOne('DELETE FROM be_fiche_previews WHERE id=? AND userid=? AND pieceid=? RETURNING id',[req.params.previewId,req.user.id,req.params.id]);if(!row)return res.status(404).json({error:'Aperçu introuvable.'});res.json({ok:true})}catch(e){next(e)}});
+router.post('/pieces/:id/apply-fiche-ia',auth,requireRole('directeur','be','chef'),async(req,res,next)=>{try{
+ const previewId=req.body?.previewId;if(typeof previewId!=='string')return res.status(400).json({error:'Préparez et vérifiez d’abord un aperçu.'});
+ const plan=await transaction(async()=>{
+  const draft=await queryOne('SELECT * FROM be_fiche_previews WHERE id=? AND userid=? AND pieceid=? FOR UPDATE',[previewId,req.user.id,req.params.id]);
+  if(!draft)throw Object.assign(new Error('Aperçu introuvable ou déjà utilisé.'),{status:404});
+  if(Date.now()>Number(draft.expiresatms))throw Object.assign(new Error('Aperçu expiré, recommencez.'),{status:409});
+  const state=await beFicheState(req.params.id,true);if(JSON.stringify(state)!==draft.baseline)throw Object.assign(new Error('L’OF, la gamme ou les machines ont changé : préparez un nouvel aperçu.'),{status:409});
+  const p=JSON.parse(draft.payload);if(p.materialAfter!==p.materialBefore||p.qualityAfter!==p.qualityBefore||p.replaceOperations){
+   await runSql('UPDATE pieces SET matiere=?,notesQualite=?,planningValide=0,chefValide=0,beValide=0,beNonRequis=0 WHERE id=?',[p.materialAfter,p.qualityAfter,req.params.id]);
+  }
+  if(p.replaceOperations){await runSql('DELETE FROM operations WHERE pieceId=?',[req.params.id]);for(let i=0;i<p.operationsAfter.length;i++){const o=p.operationsAfter[i];await runSql(`INSERT INTO operations (id,pieceId,ordre,libelle,machineId,operateurId,tempsReglageMin,tempsUnitaireMin,tempsPrevuMin,statut) VALUES (?,?,?,?,?,?,?,?,?,'En attente')`,[require('crypto').randomUUID(),req.params.id,(i+1)*10,o.libelle,o.machineId,o.operateurId,o.tempsReglageMin,o.tempsUnitaireMin,o.tempsPrevuMin]);}}
+  await syncPieceFromOperations(req.params.id);await runSql('DELETE FROM be_fiche_previews WHERE id=?',[draft.id]);return p;
+ });
+ await logAudit(req.user,'FICHE IA APPLIQUÉE',`${req.params.id} · après aperçu et confirmation${plan.replaceOperations?' · gamme remplacée':''}`);
+ await logPieceEvent(req.params.id,req.user,'fiche_ia','Fiche IA appliquée après confirmation',plan.materialAfter);
+ res.json({ok:true,operationsApplied:plan.replaceOperations});
+}catch(e){next(e)}});
 
 router.get('/be-files/:fileId/text', auth, async (req, res) => {
   const f = await queryOne('SELECT * FROM be_files WHERE id = ?', [req.params.fileId]);

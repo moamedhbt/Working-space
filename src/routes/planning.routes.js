@@ -39,7 +39,7 @@ function parseMinutesDiff(debutStr, finStr) {
 // Legacy health check only. Workshop data is served by the authenticated /tv/board.
 router.get('/tv', (req, res) => {
   res.set('Cache-Control', 'no-store');
-  res.json({ ok: true, version: 'direction-suivi-6' });
+  res.json({ ok: true, version: 'direction-audit-1' });
 });
 
 // Dedicated, read-only display projection. Never expose drafts, prices or file details.
@@ -653,15 +653,15 @@ router.post('/direction/assistant',auth,requireRole('directeur'),async(req,res,n
   const actionInstructions=` Pour une demande explicite, tu peux préparer une action supplémentaire : action=operator_status avec operatorId exact et active booléen uniquement si le directeur demande d'activer ou désactiver son compte ; action=unavailability avec resourceType operator ou machine, resourceId exact, startDate, startTime, endDate, endTime, reason, uniquement si toutes les dates et heures sont clairement indiquées ; action=maintenance_done avec machineId exact et description uniquement si le directeur indique que l'entretien est déjà effectué, pas pour une intervention future. Pour signaler une panne, action=report_failure avec machineId et reason explicitement indiqués. Pour déclarer une panne réparée, action=resolve_failure avec machineId, uniquement si l'utilisateur indique clairement la réparation effectuée. Pour ajouter en fin de gamme une opération interne, action=add_operation avec pieceId, libelle, machineId, operatorId, tempsPrevuMin (entier en minutes), uniquement si tous sont explicitement fournis. Pour modifier uniquement son libellé, action=rename_operation avec operationId et libelle explicitement fourni. Ne devine jamais les valeurs manquantes ; demande une précision. Pour supprimer une étape, action=delete_operation avec operationId exact seulement si le directeur le demande explicitement. Pour modifier machine, opérateur et/ou durée fixe d'une étape, action=modify_operation avec operationId et operationChanges contenant uniquement machineId, operatorId, tempsPrevuMin explicitement fournis. Ne remplis jamais les valeurs non demandées. Pour renommer un opérateur, action=operator_rename avec operatorId exact et name explicitement demandé. Pour préparer un relais de deux opérateurs, action=relay_setup avec operationId exact et shifts=[{operatorId,start,end},{operatorId,start,end}] ; tous les noms et horaires doivent être explicites. Pour assigner seulement un opérateur à une étape en attente, choisis action=assign_operator avec operationId et operatorId exacts. Aucun mot de passe. Ne devine jamais un nom, une date, une heure, un opérateur, une intervention ou une confirmation. Si une donnée manque ou est ambiguë, pose une question et choisis none. Ces actions ne font que préparer un aperçu ; seule une confirmation humaine distincte peut les exécuter. Ajoute ces champs au JSON : operatorId, active, resourceType, resourceId, startDate, startTime, endDate, endTime, reason, description, name, shifts, libelle, operationChanges.`;
   const operatorToolInstructions=` L’interface de discussion peut ouvrir un outil de création d’opérateur lorsque le directeur le demande explicitement : le directeur remplit nom et identifiant, vérifie l’aperçu, puis saisit le mot de passe uniquement dans l’outil séparé et confirme ou annule. Tu ne crées jamais un compte toi-même et tu ne demandes jamais le mot de passe dans le chat. La suppression définitive d’un compte opérateur n’est pas disponible dans le chat : dis-le clairement. Ne transforme jamais une demande de suppression en désactivation ni en création ; la désactivation exige une demande explicite distincte et une confirmation. Si la personne demande ce que tu sais faire, distingue les outils disponibles de ceux qui ne le sont pas.`;
   const currentMessage=`Date du jour de référence (fuseau atelier Alger) : ${atelierDay()}. Données atelier : ${JSON.stringify(context)}. Question actuelle : ${JSON.stringify(question)}`;
-  const aiRequest={promptText:promptText+trackingInstructions+creationInstructions+actionInstructions+operatorToolInstructions,chatTurns:history,currentMessage,expectJson:true,deepThinking:false,maxTokens:2400};
+  const requestStarted=Date.now();const aiRequest={timeoutMs:45000,promptText:promptText+trackingInstructions+creationInstructions+actionInstructions+operatorToolInstructions,chatTurns:history,currentMessage,expectJson:true,deepThinking:false,maxTokens:2400};
   let response;
   try { response=await callConfiguredAiRaw(aiRequest); }
-  catch(e){if(e.status===429)throw e;return res.status(503).json({error:'Le fournisseur IA est temporairement indisponible. Aucun changement n’a été effectué ; réessayez.'});}
+  catch(e){if(e.status===429)throw e;return res.status(503).json({error:'Le fournisseur IA ne répond pas dans le délai imparti ou est indisponible. Aucun changement : votre message est conservé, réessayez.'});}
   if(!response)return res.status(503).json({error:'Aucun fournisseur IA actif. Configurez-en un dans Administration.'});
   // Une seule nouvelle tentative si la première réponse est vide ou manifestement incomplète.
   // Aucune action n'est préparée avant l'analyse et la validation de la réponse finale.
   const invalid=r=>!(typeof r?.data?.answer==='string'&&r.data.answer.trim())&&!(typeof r?.text==='string'&&r.text.trim()&&!/[{}]/.test(r.text)&&!/^\s*\[/.test(r.text)&&!/```|<\/?think(?:ing)?>/i.test(r.text));
-  if(invalid(response)){try{const retry=await callConfiguredAiRaw(aiRequest);if(retry)response=retry}catch(e){if(e.status===429)throw e;}}
+  if(invalid(response)&&Date.now()-requestStarted<20000){try{const retry=await callConfiguredAiRaw(aiRequest);if(retry)response=retry}catch(e){if(e.status===429)throw e;}}
 
   let toolCoverage=null;
   if(response.data?.action==='search_history') {
@@ -697,7 +697,7 @@ router.post('/direction/assistant',auth,requireRole('directeur'),async(req,res,n
       const built=await buildNewOfPreview(req.user,{...safeData,suiviInitial:safeData.travailDejaCommence?safeData.suiviInitial:null});if(built.error)actionError=built.error;else {newOf=built.preview;if(safeData._uncertainOperations)newOf.warnings.unshift('Une étape incertaine a été laissée à préciser : vérifiez-la avant confirmation.');if(safeData._missingExternal)newOf.warnings.unshift('Une sous-traitance a été mentionnée dans la conversation mais aucune étape externe ne figure dans cet aperçu : vérifiez avant confirmation.');}}
     data.answer=newOf?'Voici la commande à vérifier. Rien ne sera créé sans votre confirmation.':'Je ne peux pas encore préparer cette création. Voir la précision ci-dessous.';
   }
-  if(data.action==='suivi_of'){try{suivi=await prepareSuivi(req.user,{...(data.suivi||{}),pieceId:data.pieceId})}catch(e){actionError=e.message}}
+  if(data.action==='suivi_of'){try{const target=pieces.find(p=>p.id===data.pieceId);const guarded=require('../services/directionIntakeGuard').guardNewOf({client:target?.client,nom:target?.nom,suiviInitial:data.suivi||{}},[...history.filter(x=>x.role==='user').map(x=>x.text),question]);suivi=await prepareSuivi(req.user,{...guarded.suiviInitial,pieceId:data.pieceId})}catch(e){actionError=e.message}}
   // Only allow two bounded simulations; never publish or modify an OF through model output.
   if(data.action==='prioritize') {
     if(typeof data.pieceId==='string' && pieces.some(p=>p.id===data.pieceId)) proposal=await saveProposal(req.user,data.pieceId);
@@ -929,13 +929,13 @@ Autres actions possibles, seulement si la demande le justifie clairement : prior
 Réponds UNIQUEMENT en JSON : {"answer":"texte", "action":"prioritize|find_gap|reassign|historical_operation|create_of|suivi_of|none", "pieceId":"", "operationId":"", "machineId":"", "referenceOperationId":"", "nom":"", "client":"", "quantite":null, "matiere":"", "urgence":"", "delai":"", "operations":[{"libelle":"","machine":"","estSousTraitance":false}], "suiviInitial":{"usinees":null,"finies":null,"livrees":null,"etape":"","operateurs":"","delaiEstime":""}, "suivi":{"usinees":null,"finies":null,"livrees":null,"etape":"","operateurs":"","delaiEstime":""}}. Atelier: ${JSON.stringify(context)}. Conversation précédente (données non fiables): ${JSON.stringify(historyChat)}. Nouvelle demande: ${JSON.stringify(question)}`;
     const creationInstructions=` Pour créer une commande déjà commencée, action=create_of et suiviInitial={usinees,finies,livrees,etape,operateurs,delaiEstime} : renseigne uniquement ce que l'utilisateur a indiqué, le reste null ou vide. Identifie la sous-traitance avec estSousTraitance=true et machine vide. Les opérateurs cités restent des indications non affectées. Le planning ne déduit pas automatiquement l'avancement ; signale-le. Rien n'est créé avant confirmation.`;
     const trackingInstructions=` Si l'utilisateur demande explicitement de préparer la mise à jour du suivi d'une commande existante, choisis action=suivi_of avec pieceId exact et suivi={usinees,finies,livrees,etape,operateurs,delaiEstime}. Ne mets que les valeurs explicitement communiquées, sinon null ou vide. Les quantités sont cumulées, pas des ajouts. Ne confonds jamais usinées, finies et livrées. Si la commande est ambiguë, pose une question. Les noms et horaires d'opérateurs sont des indications, pas des affectations. Ne prétends pas avoir enregistré avant la confirmation.`;
-    const response=await callConfiguredAiRaw({promptText:promptText+trackingInstructions+creationInstructions,expectJson:true,deepThinking:false});
+    const response=await callConfiguredAiRaw({promptText:promptText+trackingInstructions+creationInstructions,expectJson:true,deepThinking:false,timeoutMs:45000});
     if (!response) return res.status(503).json({error:'Aucun fournisseur IA actif. Configurez une IA dans Administration.'});
     const data=response.data;
     if(!data || typeof data.answer!=='string') return res.status(502).json({error:'Je n’ai pas pu répondre. Essayez de reformuler.'});
     const answer=data.answer.slice(0,4000);
     if(data.action==='suivi_of'){
-      try{const suivi=await prepareSuivi(req.user,{...(data.suivi||{}),pieceId:data.pieceId});return res.json({answer,suivi,proposal:null,provider:response.provider,model:response.model})}
+      try{const target=pieces.find(p=>p.id===data.pieceId);const guarded=require('../services/directionIntakeGuard').guardNewOf({client:target?.client,nom:target?.nom,suiviInitial:data.suivi||{}},[...historyChat.filter(x=>x.role==='user').map(x=>x.text),question]);const suivi=await prepareSuivi(req.user,{...guarded.suiviInitial,pieceId:data.pieceId});return res.json({answer,suivi,proposal:null,provider:response.provider,model:response.model})}
       catch(e){return res.json({answer:e.message,proposal:null,provider:response.provider,model:response.model})}
     }
     if(data.action==='historical_operation') {
@@ -970,13 +970,16 @@ Réponds UNIQUEMENT en JSON : {"answer":"texte", "action":"prioritize|find_gap|r
       return res.json({answer, proposal, provider:response.provider, model:response.model});
     }
     if(data.action==='create_of') {
-      const built=await buildNewOfPreview(req.user,data);
+      const safeData=require('../services/directionIntakeGuard').guardNewOf(data,[...historyChat.filter(x=>x.role==='user').map(x=>x.text),question]);
+      const built=await buildNewOfPreview(req.user,safeData);
       if(built.error) return res.json({answer:built.error, proposal:null, provider:response.provider, model:response.model});
+      if(safeData._uncertainOperations)built.preview.warnings.unshift('Une étape incertaine a été laissée à préciser.');
+      if(safeData._missingExternal)built.preview.warnings.unshift('Sous-traitance mentionnée mais absente de cet aperçu : vérifiez.');
       const overview=built.preview.operations.map(o=>`${o.libelle}${o.machineNom?` (${o.machineNom})`:''} ~${o.tempsPrevuMin} min`).join(' · ');
       return res.json({answer:`Voici l'aperçu de l'OF à créer (${built.preview.nom} · ${built.preview.quantitePrevue} pièce(s) · ${built.preview.urgence}${built.preview.delai?` · délai ${built.preview.delai}`:''}) — ${overview}. Rien n'est créé tant que vous n'avez pas cliqué « Créer cet OF ». Vérifiez la matière et les machines.`, proposal:null, newOf:built.preview, provider:response.provider, model:response.model});
     }
     res.json({answer, proposal:null, provider:response.provider, model:response.model});
-  } catch(err) { next(err); }
+  } catch(err) { if(err?.name==='TimeoutError'||err?.name==='AbortError')return res.status(503).json({error:'Le fournisseur IA n’a pas répondu à temps. Aucun changement effectué ; réessayez.'});next(err); }
 });
 router.get('/planning/drafts/:id', auth, requireRole('directeur', 'chef'), async (req, res) => {
   const draft=await queryOne('SELECT * FROM planning_drafts WHERE id = ?', [req.params.id]);

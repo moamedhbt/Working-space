@@ -1797,6 +1797,7 @@ export default function DirectionView({ state, user, reload, activePanel = 'over
               </details>
               <div className="rounded border border-slate-600 bg-slate-900/50 p-2 text-slate-300 space-y-1" role="status">
                 <div className="font-semibold">Copie GitHub chiffrée : {!githubBackupStatus ? 'état indisponible' : !githubBackupStatus.enabled ? 'non activée' : githubBackupStatus.lastError ? 'échec — nouvelle tentative prévue' : githubBackupStatus.running ? 'en cours' : githubBackupStatus.pending ? 'en attente' : githubBackupStatus.lastSuccess ? 'dernier envoi réussi' : 'aucun envoi confirmé sur cette instance'}</div>
+                {githubBackupStatus&&!githubBackupStatus.enabled&&<div className="text-amber-300">Activation serveur nécessaire : dépôt GitHub privé dédié, jeton de sauvegarde et clé indépendante, puis configuration de l’hébergeur. Aucun secret ne doit être envoyé dans le chat.</div>}
                 {githubBackupStatus?.lastSuccess && <div>Dernier envoi confirmé sur cette instance : {new Date(githubBackupStatus.lastSuccess).toLocaleString('fr-FR')}</div>}
                 {githubBackupStatus?.lastError && <div className="text-amber-300">{githubBackupStatus.lastError}</div>}
                 <div>La copie part en arrière-plan : les toutes dernières modifications peuvent manquer, et l’état repart de zéro si le serveur redémarre. {githubBackupStatus?.restoreConfigured ? 'Récupération au démarrage configurée ; ne garantit pas les dernières actions.' : 'Récupération au démarrage non activée.'}</div>

@@ -304,10 +304,12 @@ async function run() {
     assert.strictEqual(refRes.status, 200);
     assert.ok(refRes.data.cadSpec.features.length > planAna.data.cadSpec.features.length);
 
-    const applyFiche = await req(`/api/pieces/${chefOf.data.id}/apply-fiche-ia`, 'POST', {
+    const previewFiche = await req(`/api/pieces/${chefOf.data.id}/fiche-ia-preview`, 'POST', {
       ficheTechnique: planAna.data.ficheTechnique,
-      replaceOperations: true
+      replaceOperations: false
     }, beToken);
+    assert.strictEqual(previewFiche.status, 200);
+    const applyFiche = await req(`/api/pieces/${chefOf.data.id}/apply-fiche-ia`, 'POST', { previewId:previewFiche.data.id }, beToken);
     assert.strictEqual(applyFiche.status, 200);
 
     // 16. Fix 3: Full History Export & Raw DB download

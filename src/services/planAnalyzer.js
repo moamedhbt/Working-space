@@ -345,9 +345,10 @@ function usageMetaFor(cfg) {
   return { providerId, label, provider: cfg.resolvedProvider || '' };
 }
 
-async function callConfiguredAiRaw({ promptText, buffer = null, mimeType = 'image/jpeg', images = [], overrideConfig = null, expectJson = true, deepThinking = false, imageDetail = 'auto', maxTokens = 8192, chatTurns = null, currentMessage = '' }) {
+async function callConfiguredAiRaw({ promptText, buffer = null, mimeType = 'image/jpeg', images = [], overrideConfig = null, expectJson = true, deepThinking = false, imageDetail = 'auto', maxTokens = 8192, chatTurns = null, currentMessage = '', timeoutMs = 0 }) {
   const cfg = await resolveRuntimeAiConfig(overrideConfig);
   const provider = cfg.resolvedProvider;
+  const deadlineSignal=Number(timeoutMs)>0 ? AbortSignal.timeout(Math.min(120000,Number(timeoutMs))) : undefined;
   if (!provider || provider === 'offline') return null;
   if (!cfg.apiKey && provider !== 'custom') return null;
 
@@ -403,6 +404,7 @@ async function callConfiguredAiRaw({ promptText, buffer = null, mimeType = 'imag
       }
       const res = await trackedFetch(url, {
         method: 'POST',
+        signal: deadlineSignal,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(conversational ? { systemInstruction:{parts:[{text:promptText}]}, contents:assembledTurns.map(t=>({role:t.role==='assistant'?'model':'user',parts:[{text:t.text}]})), generationConfig } : { contents: [{ parts }], generationConfig })
       },provider,usageMetaFor(cfg));
@@ -478,6 +480,7 @@ async function callConfiguredAiRaw({ promptText, buffer = null, mimeType = 'imag
       if (useThinking) body.thinking = { type: 'enabled', budget_tokens: 2048 };
       const res = await trackedFetch('https://api.anthropic.com/v1/messages', {
         method: 'POST',
+        signal: deadlineSignal,
         headers: {
           'Content-Type': 'application/json',
           'x-api-key': cfg.apiKey,
@@ -540,7 +543,7 @@ async function callConfiguredAiRaw({ promptText, buffer = null, mimeType = 'imag
   const callOpenAiStyle = async (thinkingOpt, tokensCap = maxTokens, useJsonMode = true) => {
     const payload = {
       model,
-      max_tokens: Math.max(4096, Number(tokensCap) || 8192),
+      max_tokens: Math.max(conversational ? 1024 : 4096, Number(tokensCap) || 8192),
       messages: conversational ? [{role:'system',content:promptText}, ...assembledTurns.map(t=>({role:t.role,content:t.text}))] : [{ role: 'user', content: contentParts }]
     };
     if (expectJson && useJsonMode && (provider === 'openai' || isQwenProvider || (provider === 'openrouter' && conversational))) {
@@ -560,6 +563,7 @@ async function callConfiguredAiRaw({ promptText, buffer = null, mimeType = 'imag
     }
     const res = await trackedFetch(endpoint, {
       method: 'POST',
+        signal: deadlineSignal,
       headers,
       body: JSON.stringify(payload)
     },provider,usageMetaFor(cfg));

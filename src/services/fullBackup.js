@@ -4,20 +4,11 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const JSZip = require('jszip');
-const { BACKUP_DIR, UPLOADS_DIR, queryAll } = require('../db/database');
+const { UPLOADS_DIR, queryAll, BACKUP_TABLES } = require('../db/database');
 const MAX_TOTAL = 64 * 1024 * 1024, MAX_FILES = 10000;
 const hash = data => crypto.createHash('sha256').update(data).digest('hex');
 
-// Tables exportées dans la sauvegarde (même liste que backupDB).
-const BACKUP_TABLES = [
-  'users', 'machines', 'atelier_settings', 'sequences', 'pieces', 'of_suivi_declare', 'ai_new_of_requests', 'operations', 'be_files',
-  'pannes', 'maintenance_logs', 'piece_events', 'operation_stops', 'audit_logs',
-  'planning_drafts', 'planning_published_segments', 'material_estimates', 'planning_unavailability',
-  'trs_records', 'trs_record_batches', 'ai_daily_usage', 'ai_provider_usage', 'ai_user_limits',
-  'web_push_keys', 'web_push_subscriptions', 'direction_conversations', 'direction_conversation_messages',
-  'tv_pairing_codes', 'tv_sessions'
-];
-
+// Source unique partagée avec la sauvegarde logique et la restauration.
 // Read only regular files, never follow symlinks. Abort rather than silently omit.
 function listFiles(root, relative = '', files = []) {
   const base = path.join(root, relative);
