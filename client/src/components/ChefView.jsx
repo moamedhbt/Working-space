@@ -1,6 +1,6 @@
 import SuiviResume from './SuiviResume';
 import OperationRelay from './OperationRelay';
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Bot, CheckCircle, Cpu, Plus, AlertTriangle, ChevronDown, ChevronUp,
   Power, Trash2, Wrench, Layers, Edit3, Check, X, Truck, ShieldAlert, Clock
@@ -12,16 +12,19 @@ import CreateOfModal from './CreateOfModal';
 import TimelineModal from './TimelineModal';
 import OperationInstruction from './OperationInstruction';
 import ChefToday from './ChefToday';
+import AtelierSuivi from './AtelierSuivi';
 import OfStepper from './OfStepper';
 import {useWorkshopDialog} from './WorkshopDialog';
 import MaterialSummary from './MaterialSummary';
 
-export default function ChefView({ state, user, reload, search = '' }) {
+export default function ChefView({ state, user, reload, search = '', navigation }) {
   const [tab, setTab] = useState('dashboard');
   const [adaptRequest,setAdaptRequest]=useState(null);
+  const [focusPieceRequest,setFocusPieceRequest]=useState(null);
   const {ask, dialog} = useWorkshopDialog();
   const [materialRevision,setMaterialRevision] = useState(0);
   const [expanded, setExpanded] = useState({});
+  useEffect(()=>{if(navigation?.id){setExpanded(p=>({...p,[navigation.id]:true}));setTab('ordres')}},[navigation]);
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [timelinePiece, setTimelinePiece] = useState(null);
   const [mNom, setMNom] = useState('');
@@ -172,6 +175,15 @@ export default function ChefView({ state, user, reload, search = '' }) {
   async function addOperation(pieceId, piece) {
     const form = newOpByPiece[pieceId] || {};
     if (!form.libelle?.trim()) return showToast("Saisissez le libellé de l'opération.", 'err');
+    const declared=!!(piece.estRepriseEnCours||piece.suiviDeclare?.reprise);
+    if(declared&&!form.estSousTraitance){
+      if(!form.machineId&&!form.machineTypeRequis)return showToast('Choisissez explicitement la machine ou son type.', 'err');
+      if(!form.operateurId)return showToast('Choisissez explicitement un opérateur.', 'err');
+      const unit=Number(form.tempsUnitaireMin),fixed=Number(form.tempsPrevuMin);
+      if(!(unit>0)&&!(fixed>=5))return showToast('Indiquez un temps par pièce ou une durée fixe d’au moins 5 minutes.', 'err');
+      if(unit>0&&(form.tempsReglageMin===''||form.tempsReglageMin==null||Number(form.tempsReglageMin)<0))return showToast('Indiquez le réglage, ou utilisez une durée fixe.', 'err');
+    }
+
     if (!await ask(`Ajouter « ${form.libelle.trim()} » modifie directement la gamme et retire la validation chef et le planning publié de cet OF. Il faudra revalider, recalculer et publier. Continuer ?`)) return;
     try {
       await api(`/api/pieces/${pieceId}/operations`, 'POST', {
@@ -181,14 +193,14 @@ export default function ChefView({ state, user, reload, search = '' }) {
         dateEnvoi: form.dateEnvoi || '',
         dateRetourPrevue: form.dateRetourPrevue || '',
         coutSousTraitance: form.estSousTraitance ? Math.max(0, Number(form.coutSousTraitance) || 0) : 0,
-        machineId: form.machineId || piece.machineId || activeMachines[0]?.id,
+        machineId: declared ? (form.machineId||'') : (form.machineId || piece.machineId || activeMachines[0]?.id),
         machineTypeRequis: form.machineTypeRequis || '',
-        operateurId: form.operateurId || piece.operateurId || operators[0]?.id,
-        tempsReglageMin: Number(form.tempsReglageMin ?? 15),
+        operateurId: declared ? (form.operateurId||'') : (form.operateurId || piece.operateurId || operators[0]?.id),
+        tempsReglageMin: declared ? Number(form.tempsReglageMin || 0) : Number(form.tempsReglageMin ?? 15),
         tempsUnitaireMin: Number(form.tempsUnitaireMin ?? 0),
-        tempsPrevuMin: Number(form.tempsPrevuMin ?? 60)
+        tempsPrevuMin: declared ? Number(form.tempsPrevuMin || 0) : Number(form.tempsPrevuMin ?? 60)
       });
-      setNewOpByPiece(prev => ({ ...prev, [pieceId]: { libelle: '', tempsReglageMin: 15, tempsUnitaireMin: 0, tempsPrevuMin: 60, estSousTraitance: false, coutSousTraitance: '' } }));
+      setNewOpByPiece(prev => {const copy={...prev};delete copy[pieceId];return copy});
       showToast(`Opération ajoutée à la gamme de ${pieceId}.`);
       reload();
     } catch (e) {
@@ -285,9 +297,10 @@ export default function ChefView({ state, user, reload, search = '' }) {
       <TimelineModal piece={timelinePiece} onClose={() => setTimelinePiece(null)} />
 
       {/* 5-TAB BAR */}
-      <div className="grid grid-cols-5 gap-1 bg-[#111821] border border-[#1E2A38] rounded-[6px] p-1 text-[11px] font-medium">
+      <div className="flex overflow-x-auto gap-1 bg-[#111821] border border-[#1E2A38] rounded-[6px] p-1 text-[11px] font-medium">
         {[
           ['dashboard', 'Aujourd’hui'],
+          ['suivi', 'Suivi des OF'],
           ['planning', 'Planning atelier'],
           ['ordres', `Ordres & Gammes (${sortedPieces.length})`],
           ['machines', `Machines${openPannes.length ? ` (${openPannes.length}!)` : ''}`],
@@ -296,7 +309,7 @@ export default function ChefView({ state, user, reload, search = '' }) {
           <button
             key={id}
             onClick={() => setTab(id)}
-            className={`py-1.5 rounded-[4px] text-center truncate px-1 cursor-pointer ${
+            className={`flex-1 min-w-[105px] py-1.5 rounded-[4px] text-center px-2 cursor-pointer ${
               tab === id ? 'bg-[#22D3EE]/15 text-[#22D3EE] border border-[#22D3EE]/30' : 'text-slate-400 hover:text-white'
             }`}
           >
@@ -306,32 +319,34 @@ export default function ChefView({ state, user, reload, search = '' }) {
       </div>
 
       {/* Dashboard uses live workshop state and explicit actions, not a second scheduler. */}
-      {tab === 'dashboard' && <ChefToday state={state} ask={ask} onAdapt={()=>{setAdaptRequest({at:Date.now()});setTab('planning')}} onPlanning={()=>setTab('planning')} onNew={()=>setShowCreateModal(true)} onOrder={id=>{setExpanded(p=>({...p,[id]:true}));setTab('ordres')}} onResolveStop={resolveStop} onResolvePanne={resolvePanne}/>}
+      {tab === 'dashboard' && <ChefToday state={state} ask={ask} onAdapt={()=>{setAdaptRequest({at:Date.now()});setTab('planning')}} onPlanning={()=>setTab('planning')} onSuivi={()=>setTab('suivi')} onNew={()=>setShowCreateModal(true)} onOrder={id=>{setExpanded(p=>({...p,[id]:true}));setTab('ordres')}} onResolveStop={resolveStop} onResolvePanne={resolvePanne}/>}
 
       {/* TAB 2: PLANNING & IA */}
+      {tab === 'suivi' && <AtelierSuivi state={state} reload={reload} onOrder={id=>{setExpanded(p=>({...p,[id]:true}));setTab('ordres')}} onPlanning={id=>{setFocusPieceRequest(id?{id,at:Date.now()}:null);setTab('planning')}} />}
       <div className={tab === 'planning' ? 'block' : 'hidden'}>
-        <ChefPlanningTab state={state} reload={reload} showToast={showToast} ask={ask} adaptRequest={adaptRequest} />
+        <ChefPlanningTab state={state} reload={reload} showToast={showToast} ask={ask} adaptRequest={adaptRequest} focusPieceRequest={focusPieceRequest} />
       </div>
 
       {/* TAB 3: ORDRES & GAMMES MULTI-OPERATIONS (REGLAGE vs USINAGE + SOUS-TRAITANCE) */}
       <div className={tab === 'ordres' ? 'block space-y-3' : 'hidden'}>
         {sortedPieces.map(p => {
           const isOpen = !!expanded[p.id];
+          const isDeclaredPiece=!!(p.estRepriseEnCours||p.suiviDeclare?.reprise);
           const newOp = newOpByPiece[p.id] || {
             libelle: '',
             estSousTraitance: false,
             sousTraitant: '',
             dateEnvoi: '',
             dateRetourPrevue: '',
-            machineId: p.machineId || activeMachines[0]?.id || '',
-            operateurId: p.operateurId || operators[0]?.id || '',
-            tempsReglageMin: 15,
-            tempsUnitaireMin: 0,
-            tempsPrevuMin: 60
+            machineId: isDeclaredPiece ? '' : (p.machineId || activeMachines[0]?.id || ''),
+            operateurId: isDeclaredPiece ? '' : (p.operateurId || operators[0]?.id || ''),
+            tempsReglageMin: isDeclaredPiece ? '' : 15,
+            tempsUnitaireMin: isDeclaredPiece ? '' : 0,
+            tempsPrevuMin: isDeclaredPiece ? '' : 60
           };
           const previewMin = Number(newOp.tempsUnitaireMin) > 0
             ? Math.round((Number(newOp.tempsReglageMin) || 0) + Number(newOp.tempsUnitaireMin) * (p.quantitePrevue || 1))
-            : Number(newOp.tempsPrevuMin || 60);
+            : (isDeclaredPiece && !newOp.tempsPrevuMin ? null : Number(newOp.tempsPrevuMin || 60));
 
           return (
             <div key={p.id} className="cyber-card p-4 text-xs space-y-3">
@@ -349,7 +364,7 @@ export default function ChefView({ state, user, reload, search = '' }) {
                     <span className="px-1.5 py-0.5 rounded bg-[#0B0F14] border border-[#1E2A38] text-[#22D3EE] font-mono-num text-[11px]">
                       {p.opsTerminees}/{p.opsTotal} op.
                     </span>
-                    <span className="font-mono-num">{p.suiviDeclare?.reprise && !p.operations?.length ? 'Étapes et temps à préciser' : `Régl. ${p.totalReglageMin || 0}m · Total ${p.tempsReelMin}/${p.tempsPrevuMin}m`}</span>
+                    <span className="font-mono-num">{isDeclaredPiece && !p.operations?.length ? 'Étapes et temps à préciser' : `Régl. ${p.totalReglageMin || 0}m · Total ${p.tempsReelMin}/${p.tempsPrevuMin}m`}</span>
                     {p.quantiteRebut > 0 && <span className="text-red-400 font-mono-num">{p.quantiteRebut} rebut(s)</span>}
                   </div>
                   <div className="mt-1.5"><OfStepper piece={p} compact /></div>
@@ -469,7 +484,7 @@ export default function ChefView({ state, user, reload, search = '' }) {
                                   disabled={p.statut === 'Clôturé' || ['Terminée', 'En cours', 'Panne machine'].includes(op.statut)}
                                   className="w-full p-1 rounded bg-[#0B0F14] border border-[#1E2A38] text-[11px]"
                                 >
-                                  {operators.map(o => <option key={o.id} value={o.id}>{o.nom}</option>)}
+                                {operators.map(o => <option key={o.id} value={o.id}>{o.nom}</option>)}
                                 </select>
                                 {['En attente','En pause'].includes(op.statut) && <OperationRelay key={`${op.id}-${op.relaisJson||''}`} op={op} operators={operators} reload={reload}/>}
                               </div>
@@ -555,19 +570,22 @@ export default function ChefView({ state, user, reload, search = '' }) {
                                 </select>
                               </label>
                               {!newOp.machineTypeRequis && <select aria-label="Machine imposée nouvelle étape"
-                                value={newOp.machineId || activeMachines[0]?.id || ''}
+                                value={newOp.machineId || (isDeclaredPiece ? '' : activeMachines[0]?.id) || ''}
                                 onChange={e => setNewOpByPiece(prev => ({ ...prev, [p.id]: { ...newOp, machineId: e.target.value } }))}
                                 className="sm:col-span-2 p-1.5 rounded bg-[#111821] border border-[#1E2A38]"
                               >
+                                {isDeclaredPiece&&<option value="">Choisir une machine</option>}
                                 {activeMachines.map(m => <option key={m.id} value={m.id}>{m.nom}</option>)}
                               </select>}
                               <select aria-label="Opérateur nouvelle étape"
-                                value={newOp.operateurId || operators[0]?.id || ''}
+                                value={newOp.operateurId || (isDeclaredPiece ? '' : operators[0]?.id) || ''}
                                 onChange={e => setNewOpByPiece(prev => ({ ...prev, [p.id]: { ...newOp, operateurId: e.target.value } }))}
                                 className="sm:col-span-2 p-1.5 rounded bg-[#111821] border border-[#1E2A38]"
                               >
+                                {isDeclaredPiece&&<option value="">Choisir un opérateur</option>}
                                 {operators.map(o => <option key={o.id} value={o.id}>{o.nom}</option>)}
                               </select>
+                              {isDeclaredPiece&&<input type="number" min="5" step="1" aria-label="Durée fixe nouvelle étape (min)" placeholder="Durée fixe (min)" title="Temps total fixe, réglage compris" value={newOp.tempsPrevuMin ?? ''} onChange={e=>setNewOpByPiece(prev=>({...prev,[p.id]:{...newOp,tempsPrevuMin:e.target.value}}))} className="sm:col-span-2 p-1.5 rounded bg-[#111821] border border-[#1E2A38] font-mono-num"/>}
                               <input
                                 type="number"
                                 min="0"
@@ -630,7 +648,7 @@ export default function ChefView({ state, user, reload, search = '' }) {
                             onClick={() => addOperation(p.id, p)}
                             className="sm:col-span-2 py-1.5 px-2 rounded bg-[#22D3EE]/15 border border-[#22D3EE]/40 text-[#22D3EE] hover:bg-[#22D3EE] hover:text-[#0B0F14] font-semibold flex items-center justify-center gap-1 cursor-pointer"
                           >
-                            <Plus className="w-3.5 h-3.5" /> {newOp.estSousTraitance ? 'Ajouter ST' : `Ajouter (${previewMin}m)`}
+                            <Plus className="w-3.5 h-3.5" /> {newOp.estSousTraitance ? 'Ajouter ST' : previewMin==null?'Ajouter (durée à préciser)':`Ajouter (${previewMin}m)`}
                           </button>
                         </div>
                       </div>

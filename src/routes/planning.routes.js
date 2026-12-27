@@ -39,7 +39,7 @@ function parseMinutesDiff(debutStr, finStr) {
 // Legacy health check only. Workshop data is served by the authenticated /tv/board.
 router.get('/tv', (req, res) => {
   res.set('Cache-Control', 'no-store');
-  res.json({ ok: true, version: 'reprise-formulaire-1' });
+  res.json({ ok: true, version: 'suivi-atelier-1' });
 });
 
 // Dedicated, read-only display projection. Never expose drafts, prices or file details.
@@ -330,6 +330,15 @@ router.delete('/direction/drafts/:id',auth,requireRole('directeur'),async(req,re
  const deleted=await transaction(async()=>{const row=await queryOne('DELETE FROM planning_drafts WHERE id=? AND createdBy=? RETURNING payload',[req.params.id,req.user.id]);if(!row)return null;let source;try{source=JSON.parse(row.payload).insightSource}catch{}if(source?.id&&source?.fingerprint&&source?.title)await insightJournal(req.user.id,source,'proposal_cancelled',`Brouillon ${req.params.id} annulé.`);return row});
  if(!deleted)return res.status(404).json({error:'Aperçu introuvable ou déjà utilisé.'});res.json({ok:true});
 }catch(e){next(e)}});
+// Aperçu de la fiche de suivi, sans modification des données de production.
+router.post('/planning/suivi/:pieceId/preview',auth,requireRole('directeur','chef'),async(req,res,next)=>{try{
+ res.json(await require('../services/panelSuivi').preparePanel(req.user,req.params.pieceId,req.body));
+}catch(e){if(e.status)return res.status(e.status).json({error:e.message});next(e)}});
+router.post('/planning/suivi/confirm',auth,requireRole('directeur','chef'),async(req,res,next)=>{try{
+ const result=await require('../services/panelSuivi').confirmPanel(req.user,req.body?.id);
+ if(!result.already)await logAudit(req.user,'SUIVI OF MIS À JOUR',`${result.pieceId} · déclaration sans modification des affectations`);
+ res.json(result);
+}catch(e){if(e.status)return res.status(e.status).json({error:e.message});next(e)}});
 router.delete('/direction/suivi-previews/:id',auth,requireRole('directeur','chef'),async(req,res,next)=>{try{
  const item=await queryOne('DELETE FROM ai_suivi_previews WHERE id=? AND userid=? AND confirmedatms IS NULL RETURNING id',[req.params.id,req.user.id]);
  if(!item)return res.status(404).json({error:'Aperçu introuvable ou déjà confirmé.'});res.json({ok:true});

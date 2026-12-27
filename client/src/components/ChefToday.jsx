@@ -7,7 +7,7 @@ const timeLabel=ms=>ms?new Intl.DateTimeFormat('fr-FR',{timeZone:'Africa/Algiers
 const targetLabel={chef:'Chef d’atelier',directeur:'Direction',be:'Bureau d’études',operateur:'Opérateur'};
 const category={panne:'Panne',outil:'Outil',matiere:'Matière',plan_be:'Plan / programme BE',pause:'Pause'};
 
-export default function ChefToday({state,onPlanning,onOrder,onNew,onResolveStop,onResolvePanne,onAdapt,ask}) {
+export default function ChefToday({state,onPlanning,onSuivi,onOrder,onNew,onResolveStop,onResolvePanne,onAdapt,ask}) {
   const alertsRef=useRef(null), materialsRef=useRef(null), bilanRef=useRef(null);
   const [calendar,setCalendar]=useState(null),[calendarError,setCalendarError]=useState('');
   const [brief,setBrief]=useState(null),[aiError,setAiError]=useState(''),[busy,setBusy]=useState(false);
@@ -40,6 +40,7 @@ export default function ChefToday({state,onPlanning,onOrder,onNew,onResolveStop,
       </div>
     </section>}
     <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-lg font-semibold text-white">Aujourd’hui dans l’atelier</h2><p className="text-xs text-slate-400 mt-1">Travaux, blocages et priorités à suivre.</p></div><div className="flex gap-2"><button onClick={onNew} className="px-3 py-2 rounded bg-emerald-600 text-white text-xs font-semibold">Nouvel OF</button><button onClick={onPlanning} className="px-3 py-2 rounded bg-cyan-400 text-slate-950 text-xs font-semibold">Planning & copilote</button></div></div>
+    <button type="button" onClick={onSuivi} className="w-full flex items-center justify-between gap-3 rounded-xl border border-cyan-700/60 bg-[#102731] px-4 py-3 text-left hover:border-cyan-400"><span><strong className="block text-sm text-white">Suivi de tous les OF</strong><span className="block text-xs text-slate-400 mt-1">{open.length} commande(s) actives · y compris sans créneau</span></span><span className="text-xs text-cyan-200 flex items-center gap-1">Voir <ArrowRight size={15}/></span></button>
     <section className="rounded-xl border border-cyan-500/25 bg-gradient-to-br from-[#112631] to-[#111821] p-4 space-y-3" aria-label="Les quatre outils du chef">
       <div><div className="text-[11px] font-semibold tracking-widest text-cyan-400 uppercase">Votre atelier en un coup d’œil</div><h3 className="text-base font-semibold text-white mt-1">Les 4 outils du chef</h3><p className="text-xs text-slate-400 mt-1">Touchez une carte pour voir les détails ou agir.</p></div>
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">

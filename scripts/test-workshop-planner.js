@@ -19,6 +19,7 @@ assert.strictEqual(get('b2').segments[0].start,'11:00'); // no overlap on machin
 assert.equal(result.blockers.length,0);
 const blocked=createProposal({pieces:[{...piece('p',[op('o','a',60)]),beValide:false}],machines,users,settings,now});
 assert.equal(blocked.operations.length,0); assert.equal(blocked.blockers.length,1);
+const noSteps=createProposal({pieces:[piece('sans-etape',[])],machines,users,settings,now});assert(noSteps.blockers.some(x=>x.includes('aucune étape définie')));assert(!noSteps.publishablePieceIds.includes('sans-etape'));
 const failed=createProposal({pieces:[piece('p',[op('ok','a',60),op('bad','missing',60,20)]),piece('q',[op('q1','a',60)])],machines,users,settings,now});
 assert(!failed.operations.some(x=>x.pieceId==='p'));assert.equal(failed.operations.find(x=>x.opId==='q1').segments[0].start,'08:00');
 const outsourced=piece('s',[op('first','a',60),{id:'sub',ordre:20,estSousTraitance:true,statut:'En attente',libelle:'Traitement',dateEnvoi:'2026-11-22',dateRetourPrevue:'2026-11-24'},op('last','a',60,30)]);

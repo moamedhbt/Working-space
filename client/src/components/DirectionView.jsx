@@ -39,7 +39,7 @@ function nowLinePercent() {
   return Math.max(0, Math.min(100, ((mins - start) / (end - start)) * 100));
 }
 
-export default function DirectionView({ state, user, reload, activePanel = 'overview', search = '', onOpenPlanning, onOpenTokens, onOpenChef, directionProposal, onDirectionProposal, directionMessages, setDirectionMessages, directionChats, directionChatId, directionChatsLoading, directionChatsError, onSelectDirectionChat, onNewDirectionChat, onRenameDirectionChat, onDeleteDirectionChat, directionDraft, onChangeDirectionDraft }) {
+export default function DirectionView({ state, user, reload, activePanel = 'overview', search = '', onOpenPlanning, onOpenTokens, onOpenChef, directionProposal, onDirectionProposal, directionMessages, setDirectionMessages, directionChats, directionChatId, directionChatsLoading, directionChatsError, onSelectDirectionChat, onNewDirectionChat, onRenameDirectionChat, onDeleteDirectionChat, directionDraft, onChangeDirectionDraft, focusPieceRequest }) {
   const activeMachines = state.machines.filter(m => m.actif);
   const operators = state.users.filter(u => u.role === 'operateur' && u.actif !== 0);
 
@@ -1202,7 +1202,7 @@ export default function DirectionView({ state, user, reload, activePanel = 'over
       )}
 
       {/* Planning unique partagé avec le chef d'atelier. */}
-      {activePanel === 'planning' && <ChefPlanningTab state={state} reload={reload} showToast={showToast} incomingProposal={directionProposal} />}
+      {activePanel === 'planning' && <ChefPlanningTab state={state} reload={reload} showToast={showToast} incomingProposal={directionProposal} focusPieceRequest={focusPieceRequest} />}
 
       {/* PANEL 4: SIMULATOR */}
       {activePanel === 'simulator' && (

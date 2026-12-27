@@ -8,6 +8,7 @@ import { api, getAuthToken, clearAuthToken } from './api';
 import Login from './components/Login';
 import DirectionView from './components/DirectionView';
 import ChefView from './components/ChefView';
+import AtelierSuivi from './components/AtelierSuivi';
 import BeView from './components/BeView';
 import OperateurView from './components/OperateurView';
 import TvView from './components/TvView';
@@ -76,6 +77,8 @@ export default function App() {
   const [syncError, setSyncError] = useState('');
   const [state, setState] = useState({ users: [], machines: [], pieces: [], pannes: [], auditLogs: [] });
   const [tab, setTab] = useState('overview');
+  const [chefNavigation,setChefNavigation]=useState(null);
+  const [directionFocusPiece,setDirectionFocusPiece]=useState(null);
   // Panneaux déjà ouverts pendant cette session : ils restent montés pour ne rien perdre.
   const [visitedTabs, setVisitedTabs] = useState({ overview: true });
   const [directionProposal, setDirectionProposal] = useState(null);
@@ -225,7 +228,7 @@ export default function App() {
   async function handleLogout() {
     await Promise.race([removeCurrentPush(),new Promise(resolve=>setTimeout(resolve,2000))]);
     try { await api('/api/logout', 'POST'); } catch {}
-    clearAuthToken();setDirectionProposal(null);resetDirectionChats();setUser(null);
+    clearAuthToken();setDirectionProposal(null);setChefNavigation(null);setDirectionFocusPiece(null);resetDirectionChats();setUser(null);
   }
 
   if (authChecking) {
@@ -247,6 +250,7 @@ export default function App() {
       items: [
         ['overview', "Vue d'ensemble", BarChart3],
         ['pilotage', 'Pilotage & TRS', Activity],
+        ['suivi-of', 'Suivi des OF', FolderOpen],
         ['planning', 'Planning atelier', Calendar],
         ['simulator', 'Simulateur What-If', Sliders],
         ['dossiers', 'Dossiers & Clôture', FolderOpen]
@@ -396,14 +400,15 @@ export default function App() {
           {isDir && ['overview', 'pilotage', 'planning', 'simulator', 'dossiers', 'admin', 'tokens'].map(pane => visitedTabs[pane] && (
             <Pane key={pane} active={tab === pane}>
               <ViewErrorBoundary>
-                <DirectionView state={state} user={user} reload={reload} activePanel={pane} search={search} onOpenPlanning={() => goTab('planning')} directionProposal={directionProposal} directionMessages={directionMessages} setDirectionMessages={setDirectionMessages} directionChats={directionChats} directionChatId={directionChatId} directionChatsLoading={directionChatsLoading} directionChatsError={directionChatsError} directionDraft={directionDrafts[directionChatId]||''} onChangeDirectionDraft={value=>updateDirectionDraft(directionChatId,value)} onSelectDirectionChat={selectDirectionChat} onNewDirectionChat={newDirectionChat} onRenameDirectionChat={renameDirectionChat} onDeleteDirectionChat={deleteDirectionChat} onDirectionProposal={proposal=>{setDirectionProposal(proposal);goTab('planning')}} onOpenTokens={() => goTab('tokens')} onOpenChef={() => goTab('chef')} />
+                <DirectionView state={state} user={user} reload={reload} activePanel={pane} search={search} onOpenPlanning={() => goTab('planning')} directionProposal={directionProposal} directionMessages={directionMessages} setDirectionMessages={setDirectionMessages} directionChats={directionChats} directionChatId={directionChatId} directionChatsLoading={directionChatsLoading} directionChatsError={directionChatsError} directionDraft={directionDrafts[directionChatId]||''} onChangeDirectionDraft={value=>updateDirectionDraft(directionChatId,value)} onSelectDirectionChat={selectDirectionChat} onNewDirectionChat={newDirectionChat} onRenameDirectionChat={renameDirectionChat} onDeleteDirectionChat={deleteDirectionChat} onDirectionProposal={proposal=>{setDirectionProposal(proposal);goTab('planning')}} onOpenTokens={() => goTab('tokens')} onOpenChef={() => goTab('chef')} focusPieceRequest={directionFocusPiece} />
               </ViewErrorBoundary>
             </Pane>
           ))}
+          {isDir && visitedTabs['suivi-of'] && <Pane active={tab === 'suivi-of'}><ViewErrorBoundary><AtelierSuivi state={state} reload={reload} onOrder={id=>{setChefNavigation({id,at:Date.now()});goTab('chef')}} onPlanning={id=>{setDirectionFocusPiece(id?{id,at:Date.now()}:null);goTab('planning')}} /></ViewErrorBoundary></Pane>}
           {visitedTabs.chef && (
             <Pane active={tab === 'chef'}>
               <ViewErrorBoundary>
-                <ChefView state={state} user={user} reload={reload} search={search} />
+                <ChefView state={state} user={user} reload={reload} search={search} navigation={chefNavigation} />
               </ViewErrorBoundary>
             </Pane>
           )}
