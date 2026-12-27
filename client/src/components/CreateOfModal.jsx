@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { X, Bot, Upload, Sparkles, PlayCircle, CheckCircle2, AlertTriangle } from 'lucide-react';
 import { api } from '../api';
+import ManualRepriseForm from './ManualRepriseForm';
 
 function readFileAsBase64(file) {
   return new Promise((resolve, reject) => {
@@ -153,6 +154,7 @@ export default function CreateOfModal({ open, onClose, state, user, onCreated })
   }
 
   if (!open) return null;
+  if (estReprise) return <ManualRepriseForm onClose={onClose} onBack={()=>setEstReprise(false)} onCreated={onCreated} state={state}/>;
 
   const qtyNum = Math.max(1, parseInt(form.quantitePrevue, 10) || 1);
   const regNum = Math.max(0, parseInt(form.tempsReglageMin, 10) || 0);

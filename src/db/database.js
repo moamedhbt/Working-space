@@ -717,7 +717,7 @@ async function getEnrichedPieces(whereClause = '', params = []) {
 
     return {
       ...p,
-      suiviDeclare: (()=>{const r=suiviByPiece.get(p.id);return r?{usinees:r.quantiteusinee,finies:r.quantitefinie,livrees:r.quantitelivree,etape:r.etape,operateurs:r.indicationsoperateurs,delaiEstime:r.delaiestime,dateDebutDeclaree:r.datedebutdeclaree||'',misAJour:r.updatedAtMs}:null})(),
+      suiviDeclare: (()=>{const r=suiviByPiece.get(p.id);return r?{usinees:r.quantiteusinee,finies:r.quantitefinie,livrees:r.quantitelivree,etape:r.etape,operateurs:r.indicationsoperateurs,delaiEstime:r.delaiestime,dateDebutDeclaree:r.datedebutdeclaree||'',reprise:(()=>{try{return r.reprisejson?JSON.parse(r.reprisejson):null}catch{return null}})(),misAJour:r.updatedAtMs}:null})(),
       cadSpec,
       ficheTechnique,
       beChat: Array.isArray(beChat) ? beChat : [],

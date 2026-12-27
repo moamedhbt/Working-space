@@ -191,6 +191,7 @@ function createProposal({pieces,machines,users,settings,now=wallNow(),priorityFi
       continue;
     }
     const reasons=[];
+    if(!(p.operations||[]).length) reasons.push('aucune étape définie');
     if((p.operations||[]).some(o=>o.relaisJson && readRelay(o.relaisJson).length!==2 && o.statut!=='Terminée')) reasons.push('configuration du relais invalide');
     if(!p.validationDirection) reasons.push('Direction');
     if(!p.beValide&&!p.beNonRequis) reasons.push('BE');

@@ -1019,13 +1019,13 @@ export default function DirectionView({ state, user, reload, activePanel = 'over
                           <div className="w-20 h-1.5 bg-[#0B0F14] rounded-full overflow-hidden">
                             <div className="h-full bg-[#22D3EE]" style={{ width: `${p.progressPct ?? 0}%` }}></div>
                           </div>
-                          <span className="font-mono-num text-[11px] text-slate-300">{p.quantiteRealisee}/{p.quantitePrevue}</span>
+                          <span className="font-mono-num text-[11px] text-slate-300">{p.suiviDeclare?.reprise && !p.operations?.length ? `Étapes à définir · ${p.quantitePrevue} commandées` : `${p.quantiteRealisee}/${p.quantitePrevue}`}</span>
                           <span className="text-[11px] font-mono-num text-[#22D3EE]">({p.opsTerminees}/{p.opsTotal} op.)</span>
                           {p.quantiteRebut > 0 && <span className="text-[11px] font-mono-num text-red-400">{p.quantiteRebut} NC</span>}
                         </div>
                       </td>
                       <td className="py-2.5 pr-3 font-mono-num text-slate-400">
-                        <span className="text-[#22D3EE]">{p.totalReglageMin || 0}m</span> · {p.tempsReelMin}/{p.tempsPrevuMin}m
+                        {p.suiviDeclare?.reprise && !p.operations?.length ? "Temps des étapes à préciser" : <><span className="text-[#22D3EE]">{p.totalReglageMin || 0}m</span> · {p.tempsReelMin}/{p.tempsPrevuMin}m</>}
                       </td>
                       <td className="py-2.5">
                         <span className={`px-2 py-0.5 rounded-[4px] border text-[11px] font-medium ${statusBadge(p.statut, p.urgence)}`}>
@@ -1301,8 +1301,8 @@ export default function DirectionView({ state, user, reload, activePanel = 'over
                 <SuiviResume piece={p} />
                 <div className="text-slate-400 flex flex-wrap gap-x-4 gap-y-1">
                   <span>Plan : {p.be.nomFichier || '—'} · Programme : {p.be.programme || '—'} · Dessin 3D : {p.be.dessin3d || '—'}</span>
-                  <span className="font-mono-num text-slate-300">Qté enregistrée sur les étapes : {p.quantiteRealisee}/{p.quantitePrevue}{p.quantiteRebut > 0 ? ` (${p.quantiteRebut} rebuts)` : ''}</span>
-                  <span className="font-mono-num text-slate-300">Temps: {p.tempsReelMin}/{p.tempsPrevuMin}m (régl. {p.totalReglageMin || 0}m)</span>
+                  <span className="font-mono-num text-slate-300">Qté enregistrée sur les étapes : {p.suiviDeclare?.reprise && !p.operations?.length ? 'à préciser' : `${p.quantiteRealisee}/${p.quantitePrevue}`}{p.quantiteRebut > 0 ? ` (${p.quantiteRebut} rebuts)` : ''}</span>
+                  <span className="font-mono-num text-slate-300">{p.suiviDeclare?.reprise && !p.operations?.length ? 'Temps des étapes à préciser' : `Temps: ${p.tempsReelMin}/${p.tempsPrevuMin}m (régl. ${p.totalReglageMin || 0}m)`}</span>
                 </div>
 
                 {activeBeFiles.length > 0 && (

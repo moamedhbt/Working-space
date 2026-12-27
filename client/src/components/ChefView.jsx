@@ -349,7 +349,7 @@ export default function ChefView({ state, user, reload, search = '' }) {
                     <span className="px-1.5 py-0.5 rounded bg-[#0B0F14] border border-[#1E2A38] text-[#22D3EE] font-mono-num text-[11px]">
                       {p.opsTerminees}/{p.opsTotal} op.
                     </span>
-                    <span className="font-mono-num">Régl. {p.totalReglageMin || 0}m · Total {p.tempsReelMin}/{p.tempsPrevuMin}m</span>
+                    <span className="font-mono-num">{p.suiviDeclare?.reprise && !p.operations?.length ? 'Étapes et temps à préciser' : `Régl. ${p.totalReglageMin || 0}m · Total ${p.tempsReelMin}/${p.tempsPrevuMin}m`}</span>
                     {p.quantiteRebut > 0 && <span className="text-red-400 font-mono-num">{p.quantiteRebut} rebut(s)</span>}
                   </div>
                   <div className="mt-1.5"><OfStepper piece={p} compact /></div>

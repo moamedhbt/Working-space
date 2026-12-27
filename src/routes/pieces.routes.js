@@ -396,6 +396,17 @@ router.get('/state', auth, async (req, res) => {
 // Création d'un OF — logique partagée par la route POST /pieces et par l'assistant IA.
 // Renvoie { ok, id, validationDirection } ou { error, status }.
 async function createPieceFromInput(req, b, options = {}) {
+  const manualReprise = !!b.repriseDeclaree;
+  let manual = null;
+  if (manualReprise) {
+    const validated = require('../services/manualReprise').validateManualReprise(b);
+    if (validated.error) return validated;
+    manual = validated.values;
+    options = {...options, assistantSafe:true, initialSuivi:manual, aiRequestKey:b.cleReprise};
+    b = {...b, nom:manual.nom, client:manual.client, matiere:manual.matiere, delai:manual.delai,
+      estRepriseEnCours:true, typeMachine:'', machineId:'', operateurId:'', quantiteDejaRealisee:0,
+      tempsDejaPasseMin:0, tempsReglageMin:0, tempsUnitaireMin:0, tempsPrevuMin:0, statutInitial:'Prêt atelier'};
+  }
   if (!b.nom || !String(b.nom).trim()) {
     return { error: 'Le nom de la pièce est requis', status: 400 };
   }
@@ -414,17 +425,17 @@ async function createPieceFromInput(req, b, options = {}) {
   const quantitePrevue = Math.max(1, parseInt(b.quantitePrevue || 10, 10) || 10);
   const tempsReglageMin = Math.max(0, parseInt(b.tempsReglageMin ?? 15, 10) || 0);
   const tempsUnitaireMin = Math.max(0, Number(b.tempsUnitaireMin ?? 0) || 0);
-  const tempsPrevuMin = computeOpPlannedMin(tempsReglageMin, tempsUnitaireMin, quantitePrevue, b.tempsPrevuMin || 120);
+  const tempsPrevuMin = manualReprise ? 0 : computeOpPlannedMin(tempsReglageMin, tempsUnitaireMin, quantitePrevue, b.tempsPrevuMin || 120);
   const estReprise = !!b.estRepriseEnCours;
-  const chuteDispo = estReprise ? 1 : (b.chuteDispo ? 1 : 0);
-  const achatFait = estReprise ? 1 : (b.matiereDispo ? 1 : 0);
+  const chuteDispo = manualReprise ? (manual.matiereStatut === 'pret' ? 1 : 0) : estReprise ? 1 : (b.chuteDispo ? 1 : 0);
+  const achatFait = manualReprise ? 0 : estReprise ? 1 : (b.matiereDispo ? 1 : 0);
   const urgence = ['Critique', 'Urgent', 'Normal'].includes(b.urgence) ? b.urgence : 'Normal';
   const delai = b.delai || (options.assistantSafe ? null : new Date(Date.now() + 5 * 86400000).toISOString().slice(0, 10));
   const validationDirection = req.user.role === 'directeur' ? 1 : 0;
   const beNonRequis = b.beNonRequis ? 1 : 0;
-  const beValide = estReprise ? 1 : 0;
-  const chefValide = estReprise ? 1 : 0;
-  const planningValide = (estReprise && validationDirection === 1) ? 1 : 0;
+  const beValide = manualReprise ? (manual.beStatut === 'pret' ? 1 : 0) : estReprise ? 1 : 0;
+  const chefValide = manualReprise ? 0 : estReprise ? 1 : 0;
+  const planningValide = (!manualReprise && estReprise && validationDirection === 1) ? 1 : 0;
 
   const qDeja = estReprise ? Math.min(quantitePrevue, Math.max(0, parseInt(b.quantiteDejaRealisee || 0, 10) || 0)) : 0;
   const tDeja = estReprise ? Math.max(0, parseInt(b.tempsDejaPasseMin || 0, 10) || 0) : 0;
@@ -432,12 +443,13 @@ async function createPieceFromInput(req, b, options = {}) {
 
   let statut = 'À planifier';
   if (validationDirection === 0) statut = 'À valider';
+  else if (manualReprise) statut = 'À planifier';
   else if (estReprise) statut = repriseStatut;
   else if (b.matiereDispo === false) statut = 'À acheter';
 
   const opInitialStatut =
     validationDirection === 0 ? 'En attente' :
-    !estReprise ? 'En attente' :
+    (!estReprise || manualReprise) ? 'En attente' :
     repriseStatut === 'À clôturer' ? 'Terminée' :
     repriseStatut === 'En cours' ? 'En cours' :
     repriseStatut === 'En pause' ? 'En pause' : 'En attente';
@@ -462,7 +474,7 @@ async function createPieceFromInput(req, b, options = {}) {
       [
         id,
         String(b.nom).trim(),
-        (b.client || 'Client Standard').trim(),
+        (b.client || (manualReprise ? 'À préciser' : 'Client Standard')).trim(),
         quantitePrevue,
         qDeja,
         delai,
@@ -497,7 +509,7 @@ async function createPieceFromInput(req, b, options = {}) {
       ? b.operations
       : [{ libelle: 'Usinage principal', machineId, operateurId, tempsReglageMin, tempsUnitaireMin, tempsPrevuMin, machineTypeRequis: b.estRepriseEnCours ? '' : requestedType }];
 
-    for (let idx = 0; idx < opsInput.length; idx++) {
+    for (let idx = 0; !manualReprise && idx < opsInput.length; idx++) {
       const op = opsInput[idx];
       const isExternal = options.assistantSafe && op.estSousTraitance === true;
       const opMachId = isExternal ? null : (await resolveMachineId(op.machineId, op.machine) || machineId);
@@ -539,14 +551,17 @@ async function createPieceFromInput(req, b, options = {}) {
       const q=checked.values;
       await runSql('INSERT INTO of_suivi_declare (pieceid,quantiteusinee,quantitefinie,quantitelivree,etape,indicationsoperateurs,delaiestime,updatedatms,updatedbyid,datedebutdeclaree) VALUES (?,?,?,?,?,?,?,?,?,?)',
         [id,q.usinees,q.finies,q.livrees,String(d.etape||'').slice(0,500),String(d.operateurs||'').slice(0,500),String(d.delaiEstime||'').slice(0,160),Date.now(),req.user.id,String(d.dateDebutDeclaree||'')]);
+      if (manualReprise) await runSql('UPDATE of_suivi_declare SET reprisejson=? WHERE pieceid=?', [JSON.stringify({machine:manual.machine,tempsPasseMin:manual.tempsPasseMin,tempsRestantMin:manual.tempsRestantMin,matiereStatut:manual.matiereStatut,beStatut:manual.beStatut}),id]);
     }
 
     // Save optional client drawing (photo or PDF) in /uploads/<OF-ID>/client/
     if (b.clientFile && b.clientFile.filename && b.clientFile.base64) {
       const safeName = path.basename(b.clientFile.filename).replace(/[^a-zA-Z0-9._-]/g, '_');
       const ext = path.extname(safeName).toLowerCase();
+      if (manualReprise && !ALLOWED_UPLOAD_EXTS.has(ext)) throw Object.assign(new Error('Format du plan non autorisé.'),{status:400});
       if (ALLOWED_UPLOAD_EXTS.has(ext)) {
         const saved = uploadGuard.saveUpload({ uploadsDir: UPLOADS_DIR, safeId: id, subFolder: 'client', filename: safeName, base64: b.clientFile.base64, namePrefix: 'Client_' });
+        if (manualReprise && saved.error) throw Object.assign(new Error('Plan non enregistré : '+saved.error),{status:400});
         if (!saved.error) {
           const url = saved.url;
           await runSql(
@@ -568,7 +583,7 @@ async function createPieceFromInput(req, b, options = {}) {
     id,
     req.user,
     estReprise ? 'reprise_of' : 'creation',
-    estReprise ? `Reprise d'OF déjà en cours (${qDeja}/${quantitePrevue} pcs)` : `Création de l'OF (${quantitePrevue} pcs)`,
+    manualReprise ? `Reprise déclarée à compléter (${quantitePrevue} pcs commandées)` : estReprise ? `Reprise d'OF déjà en cours (${qDeja}/${quantitePrevue} pcs)` : `Création de l'OF (${quantitePrevue} pcs)`,
     validationDirection === 0
       ? `Créé par ${req.user.nom} (${req.user.role}) — en attente de validation Directeur`
       : `Validé Direction · Délai ${delai}`
