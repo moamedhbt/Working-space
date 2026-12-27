@@ -271,7 +271,7 @@ async function run() {
     const repPiece = st.data.pieces.find(p => p.id === repriseOf.data.id);
     assert.strictEqual(repPiece.statut, 'En cours');
     assert.strictEqual(repPiece.quantiteRealisee, 5);
-    assert.strictEqual(repPiece.planningValide, true);
+    assert.strictEqual(repPiece.planningValide, false); // Aucune réservation ne découle de la reprise seule.
 
     // 14. Fix 3: AI historical estimation + Qualified operator stop (plan_be) + BE resolve + AI 2D plan analyzer
     const aiEst = await req('/api/planning/estimate-of', 'POST', {

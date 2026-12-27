@@ -794,7 +794,7 @@ router.post('/direction/confirm-approval',auth,requireRole('directeur'),async (r
  if(!p||p.archived||p.statut!=='À valider'||p.validationDirection||await approvalFingerprint(p)!==snapshot)return res.status(409).json({error:'Cet OF a changé ou n’est plus en attente. Demandez un nouvel aperçu.'});
  await transaction(async ()=>{
    const status=p.estRepriseEnCours?'En cours':(!p.chuteDispo&&!p.achatFait?'À acheter':'À planifier');
-   await runSql('UPDATE pieces SET validationDirection=1,statut=?,planningValide=? WHERE id=?',[status,p.estRepriseEnCours?1:p.planningValide,id]);
+   await runSql('UPDATE pieces SET validationDirection=1,statut=?,planningValide=? WHERE id=?',[status,p.planningValide,id]);
    await syncPieceFromOperations(id);
    await logAudit(req.user,'OF VALIDÉ DIRECTION',`${id} validé par le Directeur après aperçu assistant`);
    await logPieceEvent(id,req.user,'validation_direction','Validé par la Direction','OF autorisé pour BE & Atelier');
@@ -1029,7 +1029,6 @@ router.post('/planning/drafts/:id/publish', auth, requireRole('directeur', 'chef
       await syncPieceFromOperations(id);
     }
     for (const item of plan.operations) {
-      if (item.running) continue;
       const op = await queryOne('SELECT * FROM operations WHERE id = ?', [item.opId]);
       await runSql('INSERT INTO planning_published_segments (opid, fingerprint, segmentsjson) VALUES (?, ?, ?) ON CONFLICT (opid) DO UPDATE SET fingerprint=excluded.fingerprint, segmentsjson=excluded.segmentsjson',
         [item.opId, segmentFingerprint(op), JSON.stringify(item.segments)]);
@@ -1051,6 +1050,24 @@ router.post('/planning/declarations/:pieceId/link', auth, requireRole('directeur
   } catch(err) { if(err.status)return res.status(err.status).json({error:err.message}); next(err); }
 });
 
+// Période indicative confirmée par l'utilisateur, sans affectation machine.
+router.put('/planning/periods/:pieceId', auth, requireRole('directeur','chef'), async (req,res,next)=>{
+ try {
+  const {debut,fin,previousDebut,previousFin}=req.body||{};
+  const valid=s=>typeof s==='string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s+'T00:00:00Z')) && new Date(s+'T00:00:00Z').toISOString().slice(0,10)===s;
+  if(!valid(debut)||!valid(fin)||debut>fin || typeof previousDebut!=='string' || typeof previousFin!=='string') return res.status(400).json({error:'Renseignez deux dates valides, avec une fin après le début.'});
+  await transaction(async()=>{
+   const p=await queryOne('SELECT * FROM pieces WHERE id=? FOR UPDATE',[req.params.pieceId]);
+   if(!p||p.archived||['Clôturé','Refusé'].includes(p.statut))throw Object.assign(new Error('OF indisponible.'),{status:404});
+   if((p.periodedebut||'')!==previousDebut||(p.periodefin||'')!==previousFin)throw Object.assign(new Error('La période a changé : rechargez avant de confirmer.'),{status:409});
+   await runSql('UPDATE pieces SET periodedebut=?,periodefin=? WHERE id=?',[debut,fin,p.id]);
+   await logAudit(req.user,'PÉRIODE OF MODIFIÉE',`${p.id} · ${debut} → ${fin} · période indicative sans réservation`);
+   await logPieceEvent(p.id,req.user,'periode_of','Période indicative modifiée',`${debut} → ${fin} · sans réservation machine`);
+  });
+  res.json({ok:true});
+ }catch(e){if(e.status)return res.status(e.status).json({error:e.message});next(e)}
+});
+
 router.get('/planning/calendar', auth, requireRole('directeur', 'chef'), async (req, res) => {
   const settings = await getSettings();
   const pieces = await getEnrichedPieces("WHERE p.statut NOT IN ('Clôturé', 'Refusé')");
@@ -1070,8 +1087,9 @@ router.get('/planning/calendar', auth, requireRole('directeur', 'chef'), async (
     const finies=val(s.quantitefinie),livrees=val(s.quantitelivree),total=Number(p.quantitePrevue);
     return {pieceId:p.id,nom:p.nom,total,usinees:val(s.quantiteusinee),finies,livrees,
       resteAFinir:finies===null?null:total-finies,resteALivrer:livrees===null?null:total-livrees,
-      etape:s.etape||'',operateurs:s.indicationsoperateurs||'',delaiEstime:s.delaiestime||'',version:Number(s.updatedAtMs),operationLieeId:s.operationLieeId||null,quantiteLiee:s.quantiteLiee==null?null:Number(s.quantiteLiee),operations:(p.operations||[]).filter(o=>!o.estSousTraitance&&['En attente','En pause','En cours'].includes(o.statut)).map(o=>({id:o.id,libelle:o.libelle,statut:o.statut,quantiteBonne:Number(o.quantiteBonne)||0}))};
+      etape:s.etape||'',operateurs:s.indicationsoperateurs||'',delaiEstime:s.delaiestime||'',dateDebutDeclaree:s.datedebutdeclaree||'',dateFinObjectif:p.delai||'',version:Number(s.updatedAtMs),operationLieeId:s.operationLieeId||null,quantiteLiee:s.quantiteLiee==null?null:Number(s.quantiteLiee),operations:(p.operations||[]).filter(o=>!o.estSousTraitance&&['En attente','En pause','En cours'].includes(o.statut)).map(o=>({id:o.id,libelle:o.libelle,statut:o.statut,quantiteBonne:Number(o.quantiteBonne)||0}))};
   });
+  const periods=pieces.filter(p=>!p.archived).map(p=>({pieceId:p.id,nom:p.nom,debut:p.periodedebut||'',fin:p.periodefin||''}));
   const publishedSegments = new Map((await queryAll('SELECT * FROM planning_published_segments')).map(row => [row.opId,row]));
   const operatorNames=new Map((await queryAll("SELECT id,nom FROM users WHERE role='operateur'")).map(u=>[u.id,u.nom]));
   let unscheduled = 0;
@@ -1088,7 +1106,7 @@ router.get('/planning/calendar', auth, requireRole('directeur', 'chef'), async (
       machineId: op.machineId, operateur: slot.operateurId ? (operatorNames.get(slot.operateurId)||'Opérateur indisponible') : op.operateur, libelle: op.libelle,
       statut: op.statut, urgence: p.urgence, publie: p.planningValide });
   }
-  res.json({ segments, running, declarations, unscheduled, settings });
+  res.json({ segments, running, declarations, periods, unscheduled, settings });
 });
 
 router.post('/planning/estimate-of', auth, requireRole('directeur', 'chef', 'be'), async (req, res) => {

@@ -28,17 +28,17 @@ export default function CreateOfModal({ open, onClose, state, user, onCreated })
   const [form, setForm] = useState({
     nom: '',
     client: '',
-    quantitePrevue: '10',
-    delai: new Date(Date.now() + 5 * 86400000).toISOString().slice(0, 10),
+    quantitePrevue: '',
+    delai: '',
     urgence: 'Normal',
     typeMachine: '',
     machineId: '',
     operateurId: '',
     matiere: '',
-    chuteDispo: true,
+    chuteDispo: null,
     beNonRequis: false,
-    tempsReglageMin: '20',
-    tempsUnitaireMin: '6',
+    tempsReglageMin: '',
+    tempsUnitaireMin: '',
     statutInitial: 'En cours',
     quantiteDejaRealisee: '0',
     tempsDejaPasseMin: '0'
@@ -54,17 +54,17 @@ export default function CreateOfModal({ open, onClose, state, user, onCreated })
     setForm({
       nom: '',
       client: '',
-      quantitePrevue: '10',
-      delai: new Date(Date.now() + 5 * 86400000).toISOString().slice(0, 10),
+      quantitePrevue: '',
+      delai: '',
       urgence: 'Normal',
-      typeMachine: machineTypes[0] || '',
-      machineId: activeMachines[0]?.id || '',
-      operateurId: operators[0]?.id || '',
+      typeMachine: '',
+      machineId: '',
+      operateurId: '',
       matiere: '',
-      chuteDispo: true,
+      chuteDispo: null,
       beNonRequis: false,
-      tempsReglageMin: '20',
-      tempsUnitaireMin: '6',
+      tempsReglageMin: '',
+      tempsUnitaireMin: '',
       statutInitial: 'En cours',
       quantiteDejaRealisee: '0',
       tempsDejaPasseMin: '0'
@@ -72,6 +72,7 @@ export default function CreateOfModal({ open, onClose, state, user, onCreated })
   }, [open]);
 
   async function runAiEstimate() {
+    if (!form.quantitePrevue || Number(form.quantitePrevue)<1) return setErrMsg('Renseignez la quantité avant de demander une estimation.');
     setAiLoading(true);
     try {
       const res = await api('/api/planning/estimate-of', 'POST', {
@@ -115,6 +116,9 @@ export default function CreateOfModal({ open, onClose, state, user, onCreated })
     e.preventDefault();
     if (!form.nom.trim()) return setErrMsg('Le nom de la pièce est requis.');
     if (!form.typeMachine) return setErrMsg('Choisissez le type de machine requis.');
+    if (!form.client.trim()) return setErrMsg('Indiquez le client ou écrivez « À préciser ».');
+    if (form.chuteDispo === null) return setErrMsg('Indiquez si la matière est disponible.');
+    if (form.tempsReglageMin === '' || form.tempsUnitaireMin === '' || Number(form.tempsReglageMin)<0 || Number(form.tempsUnitaireMin)<0 || Number(form.tempsReglageMin)+Number(form.tempsUnitaireMin)<=0) { setShowAdvanced(true); return setErrMsg('Renseignez les temps ou appliquez une estimation après vérification. Pour une reprise sans durée connue, utilisez le formulaire de reprise.'); }
     setSubmitting(true);
     setErrMsg('');
     const qty = Math.max(1, parseInt(form.quantitePrevue, 10) || 1);
@@ -124,7 +128,7 @@ export default function CreateOfModal({ open, onClose, state, user, onCreated })
     try {
       const res = await api('/api/pieces', 'POST', {
         nom: form.nom.trim(),
-        client: form.client.trim() || 'Client Standard',
+        client: form.client.trim(),
         quantitePrevue: qty,
         delai: form.delai,
         urgence: form.urgence,
@@ -293,8 +297,7 @@ export default function CreateOfModal({ open, onClose, state, user, onCreated })
                 value={form.typeMachine}
                 onChange={e => {
                   const t = e.target.value;
-                  const firstOfType = activeMachines.find(m => m.type === t);
-                  setForm({ ...form, typeMachine: t, machineId: firstOfType?.id || form.machineId });
+                  setForm({ ...form, typeMachine: t, machineId: '' });
                 }}
                 className="w-full px-2 py-2 rounded-[6px] bg-[#0B0F14] border border-[#1E2A38] text-base sm:text-xs text-white"
               >
@@ -401,7 +404,7 @@ export default function CreateOfModal({ open, onClose, state, user, onCreated })
                   type="button"
                   onClick={() => setForm({ ...form, chuteDispo: false })}
                   className={`py-2 rounded-[6px] border text-[11px] font-medium cursor-pointer ${
-                    !form.chuteDispo ? 'border-amber-500/40 bg-amber-500/15 text-amber-300' : 'border-[#1E2A38] bg-[#0B0F14] text-slate-400'
+                    form.chuteDispo === false ? 'border-amber-500/40 bg-amber-500/15 text-amber-300' : 'border-[#1E2A38] bg-[#0B0F14] text-slate-400'
                   }`}
                 >
                   À acheter
@@ -420,7 +423,7 @@ export default function CreateOfModal({ open, onClose, state, user, onCreated })
               className="w-full px-3 py-2 flex items-center justify-between text-xs text-slate-300 cursor-pointer"
             >
               <span>Machine, opérateur, matière et temps</span>
-              <span className="text-[11px] font-mono-num text-[#22D3EE]">{totalMin}m {showAdvanced ? '▲' : '▼'}</span>
+              <span className="text-[11px] font-mono-num text-[#22D3EE]">{form.tempsReglageMin === '' || form.tempsUnitaireMin === '' ? 'À renseigner' : `${totalMin}m`} {showAdvanced ? '▲' : '▼'}</span>
             </button>
 
             {showAdvanced && (
@@ -429,13 +432,13 @@ export default function CreateOfModal({ open, onClose, state, user, onCreated })
                   <div>
                     <label className="block text-[11px] text-slate-400 mb-1">{estReprise ? 'Machine réelle de la reprise' : 'Machine indicative (choix automatique au planning)'}</label>
                     <select value={form.machineId} onChange={e => setForm({ ...form, machineId: e.target.value })} className="w-full px-2 py-2 rounded bg-[#0B0F14] border border-[#1E2A38] text-base sm:text-xs text-white">
-                      {activeMachines.filter(m=>!form.typeMachine||m.type===form.typeMachine).map(m => <option key={m.id} value={m.id}>{m.nom}</option>)}
+                      <option value="">À affecter</option>{activeMachines.filter(m=>!form.typeMachine||m.type===form.typeMachine).map(m => <option key={m.id} value={m.id}>{m.nom}</option>)}
                     </select>
                   </div>
                   <div>
                     <label className="block text-[11px] text-slate-400 mb-1">Opérateur</label>
                     <select value={form.operateurId} onChange={e => setForm({ ...form, operateurId: e.target.value })} className="w-full px-2 py-2 rounded bg-[#0B0F14] border border-[#1E2A38] text-base sm:text-xs text-white">
-                      {operators.map(o => <option key={o.id} value={o.id}>{o.nom}</option>)}
+                      <option value="">À affecter</option>{operators.map(o => <option key={o.id} value={o.id}>{o.nom}</option>)}
                     </select>
                   </div>
                   <div>

@@ -420,8 +420,8 @@ async function createPieceFromInput(req, b, options = {}) {
   const requestedMachine = await resolveMachineId(b.machineId, b.machine);
   const matchingMachine = requestedMachine && (!requestedType || await queryOne('SELECT id FROM machines WHERE id=? AND type=? AND actif=1',[requestedMachine,requestedType]));
   if (b.estRepriseEnCours && requestedType && !matchingMachine) return { error: 'Pour une reprise, choisissez la machine réelle du type indiqué.', status: 400 };
-  const machineId = (matchingMachine ? requestedMachine : null) || (options.assistantSafe ? null : (defaultMach?.id || null));
-  const operateurId = await resolveOperateurId(b.operateurId, b.operateur) || (options.assistantSafe ? null : (defaultOp?.id || null));
+  const machineId = (matchingMachine ? requestedMachine : null) || (options.assistantSafe || b.machineId === '' ? null : (defaultMach?.id || null));
+  const operateurId = await resolveOperateurId(b.operateurId, b.operateur) || (options.assistantSafe || b.operateurId === '' ? null : (defaultOp?.id || null));
   const quantitePrevue = Math.max(1, parseInt(b.quantitePrevue || 10, 10) || 10);
   const tempsReglageMin = Math.max(0, parseInt(b.tempsReglageMin ?? 15, 10) || 0);
   const tempsUnitaireMin = Math.max(0, Number(b.tempsUnitaireMin ?? 0) || 0);
@@ -430,12 +430,12 @@ async function createPieceFromInput(req, b, options = {}) {
   const chuteDispo = manualReprise ? (manual.matiereStatut === 'pret' ? 1 : 0) : estReprise ? 1 : (b.chuteDispo ? 1 : 0);
   const achatFait = manualReprise ? 0 : estReprise ? 1 : (b.matiereDispo ? 1 : 0);
   const urgence = ['Critique', 'Urgent', 'Normal'].includes(b.urgence) ? b.urgence : 'Normal';
-  const delai = b.delai || (options.assistantSafe ? null : new Date(Date.now() + 5 * 86400000).toISOString().slice(0, 10));
+  const delai = b.delai || (options.assistantSafe || b.delai === '' ? null : new Date(Date.now() + 5 * 86400000).toISOString().slice(0, 10));
   const validationDirection = req.user.role === 'directeur' ? 1 : 0;
   const beNonRequis = b.beNonRequis ? 1 : 0;
   const beValide = manualReprise ? (manual.beStatut === 'pret' ? 1 : 0) : estReprise ? 1 : 0;
   const chefValide = manualReprise ? 0 : estReprise ? 1 : 0;
-  const planningValide = (!manualReprise && estReprise && validationDirection === 1) ? 1 : 0;
+  const planningValide = 0;
 
   const qDeja = estReprise ? Math.min(quantitePrevue, Math.max(0, parseInt(b.quantiteDejaRealisee || 0, 10) || 0)) : 0;
   const tDeja = estReprise ? Math.max(0, parseInt(b.tempsDejaPasseMin || 0, 10) || 0) : 0;
@@ -688,7 +688,7 @@ router.post('/pieces/:id/validate-direction', auth, requireRole('directeur'), as
     const nextStatut = piece.estRepriseEnCours
       ? 'En cours'
       : (!piece.chuteDispo && !piece.achatFait ? 'À acheter' : 'À planifier');
-    const planVal = piece.estRepriseEnCours ? 1 : piece.planningValide;
+    const planVal = piece.planningValide;
     await runSql(
       'UPDATE pieces SET validationDirection = 1, statut = ?, planningValide = ? WHERE id = ?',
       [nextStatut, planVal, id]

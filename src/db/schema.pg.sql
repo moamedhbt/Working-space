@@ -511,3 +511,7 @@ CREATE TABLE IF NOT EXISTS be_fiche_previews (
 
 -- Informations facultatives d'une reprise manuelle ; vides pour les anciennes commandes.
 ALTER TABLE of_suivi_declare ADD COLUMN IF NOT EXISTS reprisejson TEXT NOT NULL DEFAULT '';
+
+-- Période indicative de commande, indépendante des réservations machine.
+ALTER TABLE pieces ADD COLUMN IF NOT EXISTS periodedebut TEXT NOT NULL DEFAULT '';
+ALTER TABLE pieces ADD COLUMN IF NOT EXISTS periodefin TEXT NOT NULL DEFAULT '';

@@ -21,7 +21,7 @@ async function linkDeclaredProgress(pieceId,operationId,version,quantity) {
     const previous=Number(suivi.quantiteLiee);
     if(!Number.isSafeInteger(previous)||quantity<previous||Number(op.quantiteBonne)!==previous)
       throw fail('L’avancement de cette étape a changé ou diminué : vérifiez-le manuellement.',409);
-  } else if(Number(op.quantiteBonne)>0)throw fail('Cette étape possède déjà un avancement : vérifiez-le avant toute modification.',409);
+  } else if(Number(op.quantiteBonne)>0 && Number(op.quantiteBonne)!==quantity)throw fail('La quantité sur cette étape diffère de la déclaration : vérifiez les deux valeurs sans les additionner.',409);
   await runSql('UPDATE operations SET quantitebonne=? WHERE id=?',[quantity,operationId]);
   await runSql('UPDATE of_suivi_declare SET operationlieeid=?,quantiteliee=? WHERE pieceid=?',[operationId,quantity,pieceId]);
   await syncPieceFromOperations(pieceId);
