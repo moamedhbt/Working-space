@@ -307,6 +307,13 @@ export default function CreateOfModal({ open, onClose, state, user, onCreated })
             </div>
           </div>
 
+          <label className="block text-[11px] text-slate-300">Machine précise <span className="text-slate-400">· facultatif</span>
+            <select aria-label="Nom de la machine pour l’OF" value={form.machineId} onChange={e=>setForm({...form,machineId:e.target.value})} disabled={!form.typeMachine} className="block w-full mt-1 px-2 py-2 rounded bg-[#0B0F14] border border-[#1E2A38] text-sm text-white disabled:opacity-50">
+              <option value="">{form.typeMachine?'À choisir plus tard':'Choisissez d’abord un type'}</option>
+              {activeMachines.filter(m=>m.type===form.typeMachine).map(m=><option key={m.id} value={m.id}>{m.nom}</option>)}
+            </select><small className="block text-slate-400 mt-1">Le type filtre les noms. Si vous choisissez une machine, le planning utilisera cette machine ; sinon il choisira parmi les machines du type. La disponibilité reste à vérifier.</small>
+          </label>
+
           {/* PLAN CLIENT (PHOTO / PDF) */}
           <div className="flex items-center justify-between gap-2 p-2.5 rounded-[6px] bg-[#0B0F14] border border-[#1E2A38]">
             <div className="min-w-0">
@@ -430,7 +437,7 @@ export default function CreateOfModal({ open, onClose, state, user, onCreated })
               <div className="px-3 pb-3 pt-2 space-y-2.5 border-t border-[#1E2A38]">
                 <div className="grid grid-cols-2 gap-2">
                   <div>
-                    <label className="block text-[11px] text-slate-400 mb-1">{estReprise ? 'Machine réelle de la reprise' : 'Machine indicative (choix automatique au planning)'}</label>
+                    <label className="block text-[11px] text-slate-400 mb-1">{estReprise ? 'Machine réelle de la reprise' : 'Machine choisie pour cette opération'}</label>
                     <select value={form.machineId} onChange={e => setForm({ ...form, machineId: e.target.value })} className="w-full px-2 py-2 rounded bg-[#0B0F14] border border-[#1E2A38] text-base sm:text-xs text-white">
                       <option value="">À affecter</option>{activeMachines.filter(m=>!form.typeMachine||m.type===form.typeMachine).map(m => <option key={m.id} value={m.id}>{m.nom}</option>)}
                     </select>

@@ -28,7 +28,7 @@ async function req(url, method = 'GET', body = null, token = '') {
 }
 
 async function waitForServer() {
-  for (let i = 0; i < 40; i++) {
+  for (let i = 0; i < 200; i++) {
     try {
       const r = await fetch(`${BASE}/api/tv`);
       if (r.ok) return;

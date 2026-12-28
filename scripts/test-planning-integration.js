@@ -157,6 +157,9 @@ try {for(let i=0;i<100;i++){try{if((await fetch(base+'/api/tv')).ok)break;}catch
  const emptySaved=await pgGet('SELECT machineId,operateurId,delai FROM pieces WHERE id=?',emptyChoice.data.id);assert(!emptySaved.machineId&&!emptySaved.operateurId&&!emptySaved.delai);
  await pgRun('DELETE FROM pieces WHERE id=?',emptyChoice.data.id);
  console.log('✅ Champs volontairement vides : pas de machine, opérateur ou délai inventé');
+ const imposedCreation=await req('/api/pieces','POST',{nom:'Machine expressément choisie',typeMachine:'Tournage CNC',machineId:'m1',operateurId:'',quantitePrevue:4,tempsReglageMin:2,tempsUnitaireMin:3},d);assert.equal(imposedCreation.status,201);
+ const imposedOp=await pgGet('SELECT machineId,machineTypeRequis FROM operations WHERE pieceId=?',imposedCreation.data.id);assert.equal(imposedOp.machineId,'m1');assert.equal(imposedOp.machineTypeRequis,'');await pgRun('DELETE FROM pieces WHERE id=?',imposedCreation.data.id);
+ console.log('✅ Machine choisie explicitement conservée pour le planning');
  const typedCreation=await req('/api/pieces','POST',{nom:'Type dès création',typeMachine:'Tournage CNC',chuteDispo:true,operateurId:'u4'},d);assert.equal(typedCreation.status,201);
  const typedState=await req('/api/state','GET',null,d);assert.equal(typedState.data.pieces.find(p=>p.id===typedCreation.data.id).operations[0].machineTypeRequis,'Tournage CNC');
  assert.equal((await req('/api/pieces','POST',{nom:'Type inexistant',typeMachine:'Type inconnu'},d)).status,400);

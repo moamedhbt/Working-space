@@ -507,7 +507,7 @@ async function createPieceFromInput(req, b, options = {}) {
 
     const opsInput = Array.isArray(b.operations) && b.operations.length > 0
       ? b.operations
-      : [{ libelle: 'Usinage principal', machineId, operateurId, tempsReglageMin, tempsUnitaireMin, tempsPrevuMin, machineTypeRequis: b.estRepriseEnCours ? '' : requestedType }];
+      : [{ libelle: 'Usinage principal', machineId, operateurId, tempsReglageMin, tempsUnitaireMin, tempsPrevuMin, machineTypeRequis: (b.estRepriseEnCours || matchingMachine) ? '' : requestedType }];
 
     for (let idx = 0; !manualReprise && idx < opsInput.length; idx++) {
       const op = opsInput[idx];
