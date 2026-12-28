@@ -29,6 +29,11 @@ export default function ChefView({ state, user, reload, search = '', navigation 
   const [timelinePiece, setTimelinePiece] = useState(null);
   const [mNom, setMNom] = useState('');
   const [mType, setMType] = useState('');
+  const [mCustomType, setMCustomType] = useState('');
+  const standardTypes = ['Tournage CNC','Fraisage CNC','Tournage Manuel','Fraisage Manuel','Découpage','Métrologie / Contrôle'];
+  const machineTypes = [...new Set([...standardTypes, ...(state.machines||[]).map(m=>m.type).filter(Boolean)])].sort((a,b)=>a.localeCompare(b,'fr'));
+  const typeKey = value => String(value||'').trim().normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase('fr').replace(/\s+/g,' ');
+  function similarType(a,b) { const x=typeKey(a),y=typeKey(b);if(x===y)return true;if(Math.min(x.length,y.length)<6 || Math.abs(x.length-y.length)>2)return false;let prev=Array.from({length:y.length+1},(_,i)=>i);for(let i=1;i<=x.length;i++){const row=[i];for(let j=1;j<=y.length;j++)row[j]=Math.min(row[j-1]+1,prev[j]+1,prev[j-1]+(x[i-1]===y[j-1]?0:1));prev=row}return prev[y.length]<=2; }
   const [mTaux, setMTaux] = useState(2500);
   const [mInter, setMInter] = useState(200);
   const [editingMachineId, setEditingMachineId] = useState(null);
@@ -86,15 +91,23 @@ export default function ChefView({ state, user, reload, search = '', navigation 
 
   async function addMachine() {
     if (!mNom.trim()) return showToast('Entrez le nom de la machine.', 'err');
+    const chosenType = mType === '__autre__' ? mCustomType.trim() : mType;
+    if (!chosenType) return showToast('Choisissez ou indiquez le type de machine.', 'err');
+    if (mType === '__autre__') {
+      const similar = machineTypes.filter(t=>similarType(t,chosenType));
+      const message = similar.length ? `Un type très similaire existe : ${similar.join(', ')}. Utilisez de préférence le type existant pour le planning. Voulez-vous vraiment créer « ${chosenType} » ?` : `Créer le nouveau type « ${chosenType} » ? Vérifiez l’orthographe : ce type restera distinct des autres dans le planning.`;
+      if (!await ask(message,{title:'Confirmer le type',confirmLabel:'Continuer'})) return;
+    }
     try {
       await api('/api/machines', 'POST', {
         nom: mNom.trim(),
-        type: mType.trim() || 'Usinage',
+        type: chosenType,
         tauxHoraire: Number(mTaux) || 2500,
         intervalleEntretienH: Number(mInter) || 200
       });
       setMNom('');
       setMType('');
+      setMCustomType('');
       setMTaux(2500);
       setMInter(200);
       showToast('Machine ajoutée.');
@@ -129,7 +142,7 @@ export default function ChefView({ state, user, reload, search = '', navigation 
     try {
       await api(`/api/machines/${id}`, 'PUT', editMachineForm);
       setEditingMachineId(null);
-      showToast('Machine mise à jour (tous les OF liés ont été actualisés automatiquement).');
+      showToast('Machine mise à jour. Vérifiez les OF et plannings concernés.');
       reload();
     } catch (e) {
       showToast(e.message, 'err');
@@ -674,7 +687,7 @@ export default function ChefView({ state, user, reload, search = '', navigation 
             </label>
             <label className="block">
               <span className="block text-[11px] text-slate-400 mb-1">Type</span>
-              <input placeholder="ex : Tournage CNC" value={mType} onChange={e => setMType(e.target.value)} className="w-full p-2 rounded-[6px] bg-[#0B0F14] border border-[#1E2A38]" />
+              <select aria-label="Type de la nouvelle machine" value={mType} onChange={e => setMType(e.target.value)} className="w-full p-2 rounded-[6px] bg-[#0B0F14] border border-[#1E2A38]"><option value="">Choisir un type</option>{machineTypes.map(t=><option value={t} key={t}>{t}</option>)}<option value="__autre__">Autre type à créer…</option></select>{mType==='__autre__'&&<input aria-label="Nouveau type de machine" placeholder="Nom du nouveau type" value={mCustomType} onChange={e=>setMCustomType(e.target.value)} className="w-full mt-1 p-2 rounded-[6px] bg-[#0B0F14] border border-[#1E2A38]"/>}<small className="text-slate-400">Sélectionnez un type existant pour éviter les variantes.</small>
             </label>
             <label className="block">
               <span className="block text-[11px] text-slate-400 mb-1">Coût horaire (DZD/h)</span>
