@@ -37,6 +37,7 @@ export default function ChefView({ state, user, reload, search = '', navigation 
   const [mTaux, setMTaux] = useState(2500);
   const [mInter, setMInter] = useState(200);
   const [editingMachineId, setEditingMachineId] = useState(null);
+  const [editCustomType, setEditCustomType] = useState('');
   const [editMachineForm, setEditMachineForm] = useState({ nom: '', type: '', tauxHoraire: 2500, capaciteJourMin: 480, intervalleEntretienH: 200 });
   const [newOpByPiece, setNewOpByPiece] = useState({});
   const [materialRequest,setMaterialRequest] = useState(null);
@@ -128,6 +129,7 @@ export default function ChefView({ state, user, reload, search = '', navigation 
   }
 
   function startEditMachine(m) {
+    setEditCustomType('');
     setEditingMachineId(m.id);
     setEditMachineForm({
       nom: m.nom,
@@ -139,8 +141,16 @@ export default function ChefView({ state, user, reload, search = '', navigation 
   }
 
   async function saveEditMachine(id) {
+    const selectedType=editMachineForm.type==='__autre__'?editCustomType.trim():editMachineForm.type;
+    if(!selectedType)return showToast('Choisissez ou indiquez le type de machine.', 'err');
+    if(editMachineForm.type==='__autre__') {
+      const similar=machineTypes.filter(t=>similarType(t,selectedType));
+      if(!await ask(similar.length?`Un type proche existe : ${similar.join(', ')}. Voulez-vous créer le type distinct « ${selectedType} » ?`:`Créer le nouveau type « ${selectedType} » ? Vérifiez son orthographe.`,{title:'Confirmer le type',confirmLabel:'Continuer'}))return;
+    }
+    const previous=state.machines.find(m=>m.id===id);
+    if(previous && previous.type!==selectedType && !await ask(`Changer le type de ${previous.nom} : « ${previous.type} » → « ${selectedType} » ? Vérifiez les étapes et plannings concernés.`,{title:'Confirmer le type de la machine',confirmLabel:'Modifier'}))return;
     try {
-      await api(`/api/machines/${id}`, 'PUT', editMachineForm);
+      await api(`/api/machines/${id}`, 'PUT', {...editMachineForm,type:selectedType});
       setEditingMachineId(null);
       showToast('Machine mise à jour. Vérifiez les OF et plannings concernés.');
       reload();
@@ -716,7 +726,7 @@ export default function ChefView({ state, user, reload, search = '', navigation 
                 {editingMachineId === m.id ? (
                   <div className="grid sm:grid-cols-6 gap-2 items-center">
                     <input value={editMachineForm.nom} onChange={e => setEditMachineForm({ ...editMachineForm, nom: e.target.value })} className="p-1.5 rounded bg-[#111821] border border-[#1E2A38]" placeholder="Nom" />
-                    <input value={editMachineForm.type} onChange={e => setEditMachineForm({ ...editMachineForm, type: e.target.value })} className="p-1.5 rounded bg-[#111821] border border-[#1E2A38]" placeholder="Type" />
+                    <div><select aria-label={`Type de ${m.nom}`} value={editMachineForm.type} onChange={e=>setEditMachineForm({...editMachineForm,type:e.target.value})} className="w-full p-1.5 rounded bg-[#111821] border border-[#1E2A38]"><option value="">Choisir un type</option>{machineTypes.map(t=><option key={t} value={t}>{t}</option>)}<option value="__autre__">Autre type à créer…</option></select>{editMachineForm.type==='__autre__'&&<input aria-label="Nouveau type en modification" placeholder="Nom du nouveau type" value={editCustomType} onChange={e=>setEditCustomType(e.target.value)} className="w-full mt-1 p-1.5 rounded bg-[#111821] border border-[#1E2A38]"/>}</div>
                     <input type="number" value={editMachineForm.tauxHoraire} onChange={e => setEditMachineForm({ ...editMachineForm, tauxHoraire: Number(e.target.value) })} className="p-1.5 rounded bg-[#111821] border border-[#1E2A38] font-mono-num" placeholder="DZD/h" />
                     <input type="number" value={editMachineForm.capaciteJourMin} onChange={e => setEditMachineForm({ ...editMachineForm, capaciteJourMin: Number(e.target.value) })} className="p-1.5 rounded bg-[#111821] border border-[#1E2A38] font-mono-num" placeholder="Min/jour" />
                     <input type="number" value={editMachineForm.intervalleEntretienH} onChange={e => setEditMachineForm({ ...editMachineForm, intervalleEntretienH: Number(e.target.value) })} className="p-1.5 rounded bg-[#111821] border border-[#1E2A38] font-mono-num" placeholder="Entretien (h)" />
