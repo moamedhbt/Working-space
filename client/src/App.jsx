@@ -404,7 +404,7 @@ export default function App() {
               </ViewErrorBoundary>
             </Pane>
           ))}
-          {isDir && visitedTabs['suivi-of'] && <Pane active={tab === 'suivi-of'}><ViewErrorBoundary><AtelierSuivi state={state} reload={reload} onOrder={id=>{setChefNavigation({id,at:Date.now()});goTab('chef')}} onPlanning={id=>{setDirectionFocusPiece(id?{id,at:Date.now()}:null);goTab('planning')}} /></ViewErrorBoundary></Pane>}
+          {isDir && visitedTabs['suivi-of'] && <Pane active={tab === 'suivi-of'}><ViewErrorBoundary><AtelierSuivi state={state} user={user} reload={reload} onOrder={id=>{setChefNavigation({id,at:Date.now()});goTab('chef')}} onPlanning={id=>{setDirectionFocusPiece(id?{id,at:Date.now()}:null);goTab('planning')}} /></ViewErrorBoundary></Pane>}
           {visitedTabs.chef && (
             <Pane active={tab === 'chef'}>
               <ViewErrorBoundary>

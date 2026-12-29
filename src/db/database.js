@@ -340,7 +340,12 @@ async function getNextOfId() {
       next = maxNum + 1;
       await runSql('INSERT INTO sequences ("key", lastvalue) VALUES (?, ?)', [key, next]);
     }
-    return `${key}-${String(next).padStart(4, '0')}`;
+    let candidate = `${key}-${String(next).padStart(4, '0')}`;
+    while (await queryOne('SELECT id FROM pieces WHERE lower(id)=lower(?)',[candidate]) || await queryOne('SELECT number FROM of_reserved_numbers WHERE lower(number)=lower(?)',[candidate])) {
+      next++; candidate = `${key}-${String(next).padStart(4, '0')}`;
+    }
+    await runSql('UPDATE sequences SET lastvalue=? WHERE "key"=?',[next,key]);
+    return candidate;
   });
 }
 
@@ -414,7 +419,7 @@ async function logPieceEvent(pieceId, user, eventType, title, details = '') {
 
 // ---------- Sauvegarde logique (JSON) — remplace la copie du fichier SQLite ----------
 const BACKUP_TABLES = [
-  'users', 'machines', 'atelier_settings', 'sequences', 'pieces', 'of_suivi_declare', 'ai_new_of_requests', 'operations', 'be_files',
+  'users', 'machines', 'atelier_settings', 'sequences', 'of_reserved_numbers', 'pieces', 'of_suivi_declare', 'ai_new_of_requests', 'operations', 'be_files',
   'pannes', 'maintenance_logs', 'piece_events', 'operation_stops', 'audit_logs',
   'planning_drafts', 'planning_published_segments', 'material_estimates', 'planning_unavailability',
   'trs_records', 'trs_record_batches', 'ai_daily_usage', 'ai_provider_usage', 'ai_user_limits',
@@ -422,7 +427,7 @@ const BACKUP_TABLES = [
   'tv_pairing_codes', 'tv_sessions', 'direction_insight_decisions', 'direction_insight_journal'
 ];
 const RESTORE_ORDER = [
-  'users', 'machines', 'atelier_settings', 'sequences', 'pieces', 'of_suivi_declare', 'ai_new_of_requests', 'operations', 'be_files',
+  'users', 'machines', 'atelier_settings', 'sequences', 'of_reserved_numbers', 'pieces', 'of_suivi_declare', 'ai_new_of_requests', 'operations', 'be_files',
   'pannes', 'maintenance_logs', 'piece_events', 'operation_stops', 'audit_logs',
   'planning_drafts', 'planning_published_segments', 'material_estimates', 'planning_unavailability',
   'trs_records', 'trs_record_batches', 'ai_daily_usage', 'ai_provider_usage', 'ai_user_limits',
@@ -579,6 +584,7 @@ async function syncPieceFromOperations(pieceId) {
 
 // ---------- Lectures enrichies ----------
 async function getEnrichedPieces(whereClause = '', params = []) {
+  whereClause = whereClause ? `${whereClause} AND COALESCE(p.trashedatms,0)=0` : 'WHERE COALESCE(p.trashedatms,0)=0';
   const pieces = await queryAll(
     `SELECT p.*,
             m.nom AS machine,
@@ -763,6 +769,7 @@ async function getEnrichedStops() {
      LEFT JOIN machines m ON m.id = s.machineid
      LEFT JOIN pieces p ON p.id = s.pieceid
      LEFT JOIN operations o ON o.id = s.operationid
+     WHERE COALESCE(p.trashedatms,0)=0
      ORDER BY CASE WHEN s.statut = 'Ouvert' THEN 0 ELSE 1 END, s.createdatms DESC
      LIMIT 150`
   );
@@ -780,6 +787,7 @@ async function getEnrichedPannes() {
      LEFT JOIN pieces p ON p.id = pa.pieceid
      LEFT JOIN operations o ON o.id = pa.operationid
      LEFT JOIN users u ON u.id = pa.declareparid
+     WHERE COALESCE(p.trashedatms,0)=0
      ORDER BY CASE WHEN pa.statut = 'Ouverte' THEN 0 ELSE 1 END, pa.rowid DESC
      LIMIT 100`
   );

@@ -345,7 +345,7 @@ export default function ChefView({ state, user, reload, search = '', navigation 
       {tab === 'dashboard' && <ChefToday state={state} ask={ask} onAdapt={()=>{setAdaptRequest({at:Date.now()});setTab('planning')}} onPlanning={()=>setTab('planning')} onSuivi={()=>setTab('suivi')} onNew={()=>setShowCreateModal(true)} onOrder={id=>{setExpanded(p=>({...p,[id]:true}));setTab('ordres')}} onResolveStop={resolveStop} onResolvePanne={resolvePanne}/>}
 
       {/* TAB 2: PLANNING & IA */}
-      {tab === 'suivi' && <AtelierSuivi state={state} reload={reload} onOrder={id=>{setExpanded(p=>({...p,[id]:true}));setTab('ordres')}} onPlanning={id=>{setFocusPieceRequest(id?{id,at:Date.now()}:null);setTab('planning')}} />}
+      {tab === 'suivi' && <AtelierSuivi state={state} user={user} reload={reload} onOrder={id=>{setExpanded(p=>({...p,[id]:true}));setTab('ordres')}} onPlanning={id=>{setFocusPieceRequest(id?{id,at:Date.now()}:null);setTab('planning')}} />}
       <div className={tab === 'planning' ? 'block' : 'hidden'}>
         <ChefPlanningTab state={state} reload={reload} showToast={showToast} ask={ask} adaptRequest={adaptRequest} focusPieceRequest={focusPieceRequest} />
       </div>

@@ -120,6 +120,7 @@ function checkedOperationQuantities(op,piece,goodInput,rejectInput) {
 
 async function runOperationAction(op, piece, action, body, reqUser) {
   const b = body || {};
+  if (piece.trashedatms) return {status:409,error:'OF dans la corbeille.'};
   const canOperate = mayOperate(op,reqUser);
   if (!canOperate) {
     return { status: 403, error: 'Cette opération est affectée à un autre opérateur' };
@@ -170,6 +171,8 @@ async function runOperationAction(op, piece, action, body, reqUser) {
       for(const id of ids)if(!await queryOne("SELECT id FROM users WHERE id=? AND role='operateur' AND actif=1 FOR UPDATE",[id]))return 'Opérateur affecté inactif ou introuvable.';
       const lockedMachine=await queryOne('SELECT * FROM machines WHERE id=? FOR UPDATE',[op.machineId]);
       const current=await queryOne('SELECT * FROM operations WHERE id=? FOR UPDATE',[op.id]);
+      const lockedPiece=await queryOne('SELECT * FROM pieces WHERE id=? FOR UPDATE',[piece.id]);
+      if(!lockedPiece || lockedPiece.trashedatms || !lockedPiece.planningValide)return 'OF indisponible ou planning à vérifier.';
       if(!current||!['En attente','En pause'].includes(current.statut)||current.machineId!==op.machineId||current.operateurId!==op.operateurId||current.relaisJson!==op.relaisJson)return 'Opération modifiée : actualisez et réessayez.';
       if(!lockedMachine||!lockedMachine.actif||lockedMachine.enPanne)return 'Machine indisponible.';
       const active=await queryAll("SELECT id,machineId,operateurId,relaisJson FROM operations WHERE statut='En cours' AND id<>?",[op.id]);
@@ -600,9 +603,11 @@ router.post('/pieces', auth, requireRole('directeur', 'chef', 'be'), async (req,
   res.status(201).json({ ok: true, id: result.id, validationDirection: !!result.validationDirection });
 });
 
-router.post('/upload', auth, (req, res) => {
+router.post('/upload', auth, async (req, res) => {
   const { pieceId, filename, base64 } = req.body || {};
   if (!pieceId || !filename || !base64) return res.status(400).json({ error: 'Données manquantes' });
+  const existing = await queryOne('SELECT trashedatms FROM pieces WHERE id=?',[pieceId]);
+  if (existing?.trashedatms) return res.status(409).json({ error: 'Cet OF est dans la corbeille.' });
 
   const safeName = path.basename(filename).replace(/[^a-zA-Z0-9._-]/g, '_');
   const ext = path.extname(safeName).toLowerCase();
@@ -617,6 +622,19 @@ router.post('/upload', auth, (req, res) => {
 });
 
 // --- REAL BE & CLIENT FILES WITH REVISIONS ---
+
+router.get('/direction/trash',auth,requireRole('directeur'),async(req,res,next)=>{try{res.json({items:await require('../services/ofTrash').list()})}catch(e){next(e)}});
+router.post('/direction/trash/:id/preview',auth,requireRole('directeur'),async(req,res,next)=>{try{res.json(await require('../services/ofTrash').preview(req.params.id))}catch(e){if(e.status)return res.status(e.status).json({error:e.message});next(e)}});
+router.post('/direction/trash/:id/confirm',auth,requireRole('directeur'),async(req,res,next)=>{try{res.json(await require('../services/ofTrash').put(req.user,req.params.id,req.body?.snapshot))}catch(e){if(e.status)return res.status(e.status).json({error:e.message});next(e)}});
+router.post('/direction/trash/:id/restore',auth,requireRole('directeur'),async(req,res,next)=>{try{res.json(await require('../services/ofTrash').restore(req.user,req.params.id,req.body?.trashedAt))}catch(e){if(e.status)return res.status(e.status).json({error:e.message});next(e)}});
+
+router.post('/pieces/:id/number-preview',auth,requireRole('directeur'),async(req,res,next)=>{try{res.json(await require('../services/ofNumber').preview(req.params.id,req.body?.number))}catch(e){if(e.status)return res.status(e.status).json({error:e.message});next(e)}});
+router.post('/pieces/:id/number-confirm',auth,requireRole('directeur'),async(req,res,next)=>{try{res.json(await require('../services/ofNumber').confirm(req.user,req.params.id,req.body?.number,req.body?.snapshot))}catch(e){if(e.code==='23505')return res.status(409).json({error:'Numéro déjà utilisé.'});if(e.status)return res.status(e.status).json({error:e.message});next(e)}});
+
+// Une entrée en corbeille n'est pas modifiable par une ancienne URL.
+router.use('/pieces/:id',auth,async(req,res,next)=>{try{const p=await queryOne('SELECT trashedatms FROM pieces WHERE id=?',[req.params.id]);if(p?.trashedatms)return res.status(409).json({error:'Cet OF est dans la corbeille.'});next()}catch(e){next(e)}});
+router.use('/operations/:opId',auth,async(req,res,next)=>{try{const p=await queryOne('SELECT p.trashedatms FROM pieces p JOIN operations o ON o.pieceid=p.id WHERE o.id=?',[req.params.opId]);if(p?.trashedatms)return res.status(409).json({error:'Cet OF est dans la corbeille.'});next()}catch(e){next(e)}});
+router.use('/be-files/:fileId',auth,async(req,res,next)=>{try{const p=await queryOne('SELECT p.trashedatms FROM pieces p JOIN be_files f ON f.pieceid=p.id WHERE f.id=?',[req.params.fileId]);if(p?.trashedatms)return res.status(409).json({error:'Cet OF est dans la corbeille.'});next()}catch(e){next(e)}});
 
 router.post('/pieces/:id/be-files', auth, requireRole('directeur', 'be', 'chef'), async (req, res) => {
   const { id } = req.params;

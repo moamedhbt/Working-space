@@ -152,6 +152,10 @@ initializeSafely().then(() => {
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`Atelier Manager Pro (Express + PostgreSQL) running on http://0.0.0.0:${PORT}`);
     maybeRestoreUploads();
+    // La purge est idempotente et ne s'exécute qu'après le délai complet.
+    const purgeTrash=()=>require('./services/ofTrash').purgeExpired().catch(e=>console.error('Corbeille : purge reportée.',e.message));
+    setTimeout(purgeTrash,15000).unref?.();
+    setInterval(purgeTrash,60*60*1000).unref?.();
     if(process.env.INSIGHT_PUSH_DISABLED!=='1') require('./services/insightPushWorker').start();
   });
 }).catch(err => {
