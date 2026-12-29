@@ -508,7 +508,7 @@ async function syncPieceFromOperations(pieceId) {
   let totalPrevu = 0;
   for (const o of ops) {
     // Une sous-traitance sans durée renseignée est inconnue, pas 60 minutes fabriquées.
-    let planned = o.estSousTraitance ? (Number(o.tempsPrevuMin) || 0) : (o.tempsPrevuMin || 60);
+    let planned = o.remainingEstimateJson ? (Number(o.tempsPrevuMin) || 0) : o.estSousTraitance ? (Number(o.tempsPrevuMin) || 0) : (o.tempsPrevuMin || 60);
     // Quantité réellement attendue à cette étape : la quantité de l'OF, sauf si un rebut
     // à l'étape précédente l'a réduite (quantiteAttendue > 0).
     const qtyForOp = Number(o.quantiteAttendue) > 0 ? Number(o.quantiteAttendue) : piece.quantitePrevue;
@@ -549,7 +549,11 @@ async function syncPieceFromOperations(pieceId) {
   }
 
   let quantiteRealisee = piece.quantiteRealisee;
-  if (allDone) quantiteRealisee = lastOp.quantiteBonne || 0;
+  // Sur une reprise multi-étapes, les pièces du premier usinage ne sont pas
+  // automatiquement des pièces finies. La progression globale des étapes suit
+  // uniquement la dernière étape ; le suivi déclaré finies/livrées reste séparé.
+  if (ops.some(o=>o.remainingEstimateJson)) quantiteRealisee = lastOp.quantiteBonne || 0;
+  else if (allDone) quantiteRealisee = lastOp.quantiteBonne || 0;
   else if (ops.length === 1) quantiteRealisee = ops[0].quantiteBonne || 0;
   else {
     const lastDone = [...ops].reverse().find(o => o.statut === 'Terminée');
@@ -569,7 +573,7 @@ async function syncPieceFromOperations(pieceId) {
     [
       currentOp?.machineId ?? piece.machineId,
       currentOp?.operateurId ?? piece.operateurId,
-      totalPrevu > 0 ? totalPrevu : piece.tempsPrevuMin,
+      (totalPrevu > 0 || ops.some(o=>o.remainingEstimateJson)) ? totalPrevu : piece.tempsPrevuMin,
       totalReel,
       quantiteRealisee,
       totalRebut,
@@ -836,10 +840,12 @@ async function createSchema() {
 }
 
 async function seedInitialData() {
-  const row = await queryOne('SELECT COUNT(*) AS c FROM users');
-  if (Number(row?.c || 0) > 0) return;
-
   await transaction(async () => {
+    // Une base neuve peut être ouverte simultanément par plusieurs instances.
+    // Le contrôle doit être fait après acquisition du même verrou transactionnel.
+    await queryOne('SELECT pg_advisory_xact_lock(?) AS locked', [184729013]);
+    const row = await queryOne('SELECT COUNT(*) AS c FROM users');
+    if (Number(row?.c || 0) > 0) return;
     const users = [
       ['u1', 'Directeur', 'directeur', hashPassword('1234'), 'directeur', 1],
       ['u2', 'Bureau Études', 'be', hashPassword('1234'), 'be', 1],

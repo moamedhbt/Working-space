@@ -86,6 +86,19 @@ function wallNow(date = new Date()) {
 // travail, pas deux montants à soustraire l'un après l'autre.
 function remainingOperationMinutes(piece, op, elapsed = 0) {
   const planned = Number(op.tempsPrevuMin) || 0;
+  if(op.remainingEstimateJson) {
+    let meta;try{meta=JSON.parse(op.remainingEstimateJson)}catch{throw new Error('Estimation restante invalide : actualisez cette étape.');}
+    const done=Number(op.quantiteBonne),qty=Number(op.quantiteAttendue)||Number(piece.quantitePrevue);
+    if(!Number.isSafeInteger(meta.baseCompleted)||meta.baseCompleted<0||!Number.isSafeInteger(done)||!Number.isSafeInteger(qty)||done<meta.baseCompleted||done>qty||!Number.isFinite(planned)||planned<=0)throw new Error('Avancement modifié : vérifiez l’estimation restante.');
+    const alreadySinceEstimate=Math.max(0,(Number(op.tempsReelMin)||0)-(Number(meta.baseElapsed)||0));
+    const timeRemaining=Math.max(5,planned-alreadySinceEstimate-elapsed);
+    if(meta.mode==='fixed')return timeRemaining;
+    if(meta.mode==='unit'&&Number.isFinite(meta.unitMinutes)&&meta.unitMinutes>0&&Number.isFinite(meta.setupRemainingMinutes)&&meta.setupRemainingMinutes>=0){
+      const quantityRemaining=Math.max(5,Math.ceil(meta.setupRemainingMinutes+(qty-done)*meta.unitMinutes));
+      return Math.min(timeRemaining,quantityRemaining);
+    }
+    throw new Error('Méthode d’estimation restante invalide.');
+  }
   const byTime = Math.max(5, planned - (Number(op.tempsReelMin) || 0) - elapsed);
   const qty = Number(op.quantiteAttendue) > 0 ? Number(op.quantiteAttendue) : Number(piece.quantitePrevue);
   const done = Number(op.quantiteBonne);

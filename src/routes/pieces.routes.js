@@ -113,6 +113,7 @@ function checkedOperationQuantities(op,piece,goodInput,rejectInput) {
   if(good===null || reject===null)return {error:'Les quantités doivent être des entiers positifs ou nuls.'};
   if(!Number.isSafeInteger(expected)||expected<=0)return {error:'Quantité attendue de l’étape indisponible.'};
   if(good>expected)return {error:`La quantité de pièces bonnes dépasse les ${expected} pièces attendues à cette étape.`};
+  if(op.remainingEstimateJson){let meta;try{meta=JSON.parse(op.remainingEstimateJson)}catch{return {error:'Estimation restante invalide : contactez la Direction.'}}if(!Number.isSafeInteger(meta.baseCompleted)||good<meta.baseCompleted)return {error:'La quantité est inférieure à l’avancement confirmé au départ : vérifiez avant correction.'};}
   // Les rebuts peuvent dépasser le solde théorique si des pièces supplémentaires
   // ont été engagées ; ne pas inventer une règle de stock non renseignée.
   return {good,reject};
@@ -236,6 +237,12 @@ async function runOperationAction(op, piece, action, body, reqUser) {
     const qBonne=quantities.good,qRebut=quantities.reject;
     const motifRebut = b.motifRebut !== undefined ? String(b.motifRebut).trim() : (op.motifRebut || '');
     await transaction(async () => {
+      const lockedOps=await queryAll('SELECT * FROM operations WHERE pieceid=? ORDER BY id FOR UPDATE',[piece.id]);
+      const fresh=lockedOps.find(x=>x.id===op.id);
+      const lockedPiece=await queryOne('SELECT * FROM pieces WHERE id=? FOR UPDATE',[piece.id]);
+      if(!fresh||!lockedPiece||lockedPiece.trashedatms||!mayOperate(fresh,reqUser)||fresh.statut!==op.statut||Number(fresh.quantiteBonne)!==Number(op.quantiteBonne)||Number(fresh.quantiteRebut)!==Number(op.quantiteRebut)||(fresh.remainingEstimateJson||'')!==(op.remainingEstimateJson||'')) throw Object.assign(new Error('L’avancement a changé : actualisez avant de réessayer.'),{status:409});
+      const checked=checkedOperationQuantities(fresh,lockedPiece,qBonne,qRebut);
+      if(checked.error)throw Object.assign(new Error(checked.error),{status:409});
       await runSql(
         'UPDATE operations SET quantiteBonne = ?, quantiteRebut = ?, motifRebut = ? WHERE id = ?',
         [qBonne, qRebut, motifRebut, op.id]
@@ -261,6 +268,8 @@ async function runOperationAction(op, piece, action, body, reqUser) {
     const quantities=checkedOperationQuantities(op,piece,b.quantiteBonne ?? b.quantiteRealisee ?? expected,b.quantiteRebut ?? 0);
     if(quantities.error)return {status:400,error:quantities.error};
     const qBonne=quantities.good,qRebut=quantities.reject;
+    const nextProgress=await queryOne('SELECT quantitebonne,remainingestimatejson FROM operations WHERE pieceid=? AND ordre>? ORDER BY ordre,rowid LIMIT 1',[piece.id,op.ordre]);
+    if(nextProgress?.remainingEstimateJson && qBonne<Number(nextProgress.quantiteBonne))return {status:409,error:'La quantité de l’étape suivante est supérieure au résultat déclaré : vérifiez les deux étapes avant de terminer.'};
     const motifRebut = (b.motifRebut || '').trim();
     const photoFin = b.photoUrl || op.photoFin || 'ok';
     // Coût de sous-traitance (DZD) : facultatif, saisi au retour de la pièce.
@@ -1132,6 +1141,11 @@ router.delete('/be-files/:fileId', auth, requireRole('directeur', 'be'), async (
 
 // --- MULTI-OPERATION GAMME ROUTES (WITH SETUP vs UNIT TIME & SUBCONTRACTING) ---
 
+router.post('/pieces/:id/remaining-plan-preview',auth,requireRole('directeur','chef'),async(req,res,next)=>{try{res.json(await require('../services/remainingPlanApi').preview(req.user,req.params.id,req.body))}catch(e){if(e.status)return res.status(e.status).json({error:e.message});next(e)}});
+router.post('/remaining-plan-confirm',auth,requireRole('directeur','chef'),async(req,res,next)=>{try{res.json(await require('../services/remainingPlanApi').confirm(req.user,req.body?.id))}catch(e){if(e.status)return res.status(e.status).json({error:e.message});next(e)}});
+router.post('/operations/:opId/remaining-estimate-preview',auth,requireRole('directeur','chef'),async(req,res,next)=>{try{res.json(await require('../services/remainingPlanApi').previewEstimate(req.params.opId,req.body))}catch(e){if(e.status)return res.status(e.status).json({error:e.message});next(e)}});
+router.post('/operations/:opId/remaining-estimate-confirm',auth,requireRole('directeur','chef'),async(req,res,next)=>{try{res.json(await require('../services/remainingPlanApi').confirmEstimate(req.user,req.params.opId,req.body?.estimate,req.body?.snapshot))}catch(e){if(e.status)return res.status(e.status).json({error:e.message});next(e)}});
+
 router.post('/pieces/:id/operations', auth, requireRole('directeur', 'chef'), async (req, res) => {
   const { id } = req.params;
   const piece = await queryOne('SELECT * FROM pieces WHERE id = ?', [id]);
@@ -1150,7 +1164,7 @@ router.post('/pieces/:id/operations', auth, requireRole('directeur', 'chef'), as
   const machineId = estSousTraitance ? null : (typeMachine?.id || await resolveMachineId(b.machineId, b.machine) || piece.machineId);
   const operateurId = estSousTraitance ? null : (await resolveOperateurId(b.operateurId, b.operateur) || piece.operateurId);
   const maxOrd = (await queryOne('SELECT COALESCE(MAX(ordre), 0) AS m FROM operations WHERE pieceId = ?', [id])).m;
-  const ordre = b.ordre !== undefined ? parseInt(b.ordre, 10) : maxOrd + 10;
+  let ordre = b.ordre !== undefined ? parseInt(b.ordre, 10) : maxOrd + 10;
   const tempsReglageMin = estSousTraitance ? 0 : Math.max(0, parseInt(b.tempsReglageMin ?? 15, 10) || 0);
   const tempsUnitaireMin = estSousTraitance ? 0 : Math.max(0, Number(b.tempsUnitaireMin ?? 0) || 0);
   const diffMin = parseMinutesDiff(b.debutStr, b.finStr);
@@ -1162,6 +1176,9 @@ router.post('/pieces/:id/operations', auth, requireRole('directeur', 'chef'), as
   const coutSousTraitance = estSousTraitance ? Math.max(0, Number(b.coutSousTraitance) || 0) : 0;
 
   await transaction(async () => {
+    const lockedPiece=await queryOne('SELECT id,archived,trashedatms,statut FROM pieces WHERE id=? FOR UPDATE',[id]);
+    if(!lockedPiece||lockedPiece.archived||lockedPiece.trashedatms||['Clôturé','Refusé'].includes(lockedPiece.statut)) throw Object.assign(new Error('OF indisponible.'),{status:409});
+    if(b.ordre===undefined)ordre=Number((await queryOne('SELECT COALESCE(MAX(ordre),0) AS m FROM operations WHERE pieceid=?',[id])).m)+10;
     await runSql(
       `INSERT INTO operations (
         id, pieceId, ordre, libelle, machineId, operateurId, machineTypeRequis,
@@ -1239,6 +1256,7 @@ router.put('/operations/:opId', auth, requireRole('directeur', 'chef'), async (r
   const piece = await queryOne('SELECT * FROM pieces WHERE id = ?', [op.pieceId]);
 
   const b = req.body || {};
+  if(op.remainingEstimateJson && ['tempsReglageMin','tempsUnitaireMin','tempsPrevuMin','debutStr','finStr','estSousTraitance'].some(k=>b[k]!==undefined))return res.status(409).json({error:'Cette étape utilise une estimation du travail restant : ne modifiez pas ses temps par le formulaire classique.'});
   if (op.relaisJson && (b.operateurId !== undefined || b.operateur !== undefined || b.estSousTraitance)) return res.status(409).json({error:'Modifiez le relais des deux opérateurs avant de changer cette affectation.'});
   if (b.machineTypeRequis !== undefined && (typeof b.machineTypeRequis !== 'string' || b.machineTypeRequis.length > 150 || (b.machineTypeRequis && !await queryOne('SELECT id FROM machines WHERE type = ? AND actif = 1', [b.machineTypeRequis])))) return res.status(400).json({error:'Type de machine actif invalide.'});
   const machineTypeRequis = b.machineTypeRequis !== undefined ? b.machineTypeRequis : (op.machineTypeRequis || '');
@@ -1279,6 +1297,10 @@ router.put('/operations/:opId', auth, requireRole('directeur', 'chef'), async (r
   const onlyCost = Object.keys(b).length > 0 && Object.keys(b).every(k => k === 'coutSousTraitance');
 
   await transaction(async () => {
+    const lockedOps=await queryAll('SELECT * FROM operations WHERE pieceid=? ORDER BY id FOR UPDATE',[op.pieceId]);
+    const fresh=lockedOps.find(x=>x.id===opId);
+    const lockedPiece=await queryOne('SELECT id,archived,trashedatms,statut FROM pieces WHERE id=? FOR UPDATE',[op.pieceId]);
+    if(!fresh||!lockedPiece||lockedPiece.archived||lockedPiece.trashedatms||['Clôturé','Refusé'].includes(lockedPiece.statut)||fresh.statut!==op.statut||(fresh.remainingEstimateJson||'')!==(op.remainingEstimateJson||'')||Number(fresh.tempsPrevuMin)!==Number(op.tempsPrevuMin)||Number(fresh.quantiteBonne)!==Number(op.quantiteBonne))throw Object.assign(new Error('L’étape a changé : actualisez avant de la modifier.'),{status:409});
     await runSql(
       `UPDATE operations
        SET libelle = ?, ordre = ?, machineId = ?, operateurId = ?, machineTypeRequis = ?,
@@ -1305,6 +1327,7 @@ router.delete('/operations/:opId', auth, requireRole('directeur', 'chef'), async
   const { opId } = req.params;
   const op = await queryOne('SELECT * FROM operations WHERE id = ?', [opId]);
   if (!op) return res.status(404).json({ error: 'Opération introuvable' });
+  if(await queryOne('SELECT pieceid FROM of_suivi_declare WHERE operationlieeid=?',[opId])) return res.status(409).json({error:'Cette étape est liée à un suivi déclaré : vérifiez la liaison avant suppression.'});
   if (['En cours', 'Panne machine', 'Terminée'].includes(op.statut)) return res.status(409).json({ error: 'Impossible de supprimer une opération en cours, en panne ou terminée.' });
 
   const count = (await queryOne('SELECT COUNT(*) AS c FROM operations WHERE pieceId = ?', [op.pieceId])).c;
@@ -1378,6 +1401,7 @@ router.post('/pieces/:id/:action', auth, async (req, res) => {
 
     const explicitAssignment = b.machineId !== undefined || b.machine !== undefined || b.operateurId !== undefined || b.operateur !== undefined;
     const currentOperation = await queryOne("SELECT * FROM operations WHERE pieceId = ? AND statut IN ('En cours','Panne machine') LIMIT 1", [id]);
+    if (quantitePrevue !== p.quantitePrevue && await queryOne("SELECT id FROM operations WHERE pieceId = ? AND remainingestimatejson <> '' LIMIT 1", [id])) return res.status(409).json({error:'La quantité ne peut pas être changée sans revoir les estimations restantes de chaque étape.'});
     if (quantitePrevue !== p.quantitePrevue && await queryOne("SELECT id FROM operations WHERE pieceId = ? AND statut <> 'En attente' LIMIT 1", [id])) return res.status(409).json({error:'La quantité ne peut pas être changée après le début d’une opération : cela modifierait les temps historiques de la gamme.'});
     if (currentOperation && (currentOperation.machineId !== machineId || currentOperation.operateurId !== operateurId)) {
       return res.status(409).json({error:'Mettez l’opération en pause ou résolvez la panne avant de changer son affectation.'});
@@ -1410,6 +1434,7 @@ router.post('/pieces/:id/:action', auth, async (req, res) => {
 
       const ops = await queryAll('SELECT * FROM operations WHERE pieceId = ? ORDER BY ordre ASC, rowid ASC', [id]);
       const targetOp = ops.find(o => o.statut !== 'Terminée' && !o.estSousTraitance) || ops[0];
+      if(targetOp?.remainingEstimateJson && (b.debutStr!==undefined||b.finStr!==undefined||b.tempsPrevuMin!==undefined)) throw Object.assign(new Error('Les temps de cette étape utilisent une estimation restante ; modification classique impossible.'),{status:409});
       if (targetOp && (explicitAssignment || b.debutStr !== undefined || b.finStr !== undefined || b.tempsPrevuMin !== undefined)) {
         const updateOpTime = ops.length === 1 && !(targetOp.tempsUnitaireMin > 0) ? tempsPrevuMin : targetOp.tempsPrevuMin;
         await runSql(

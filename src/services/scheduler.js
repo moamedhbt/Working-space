@@ -574,7 +574,8 @@ function estimateNewOfAI(payload, pieces, machines, settings) {
   // Search historical pieces for similarity
   const scored = [];
   for (const p of pieces) {
-    if (p.statut === 'Refusé') continue;
+    // Une reprise n'enregistre que le temps après organisation, pas l'historique complet.
+    if (p.statut === 'Refusé' || (p.operations||[]).some(o=>o.remainingEstimateJson)) continue;
     const pTokens = tokenize(p.nom || '');
     const pMatTokens = tokenize(p.matiere || '');
     let score = 0;

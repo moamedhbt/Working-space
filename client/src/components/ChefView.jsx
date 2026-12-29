@@ -1,6 +1,8 @@
+import RemainingEstimateEdit from './RemainingEstimateEdit';
+import RemainingPlanWizard from './RemainingPlanWizard';
 import SuiviResume from './SuiviResume';
 import OperationRelay from './OperationRelay';
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   Bot, CheckCircle, Cpu, Plus, AlertTriangle, ChevronDown, ChevronUp,
   Power, Trash2, Wrench, Layers, Edit3, Check, X, Truck, ShieldAlert, Clock
@@ -24,7 +26,11 @@ export default function ChefView({ state, user, reload, search = '', navigation 
   const {ask, dialog} = useWorkshopDialog();
   const [materialRevision,setMaterialRevision] = useState(0);
   const [expanded, setExpanded] = useState({});
-  useEffect(()=>{if(navigation?.id){setExpanded(p=>({...p,[navigation.id]:true}));setTab('ordres')}},[navigation]);
+  const orderRefs=useRef({});
+  const [orderFocus,setOrderFocus]=useState(null);
+  function openOrder(id){setExpanded({[id]:true});setTab('ordres');setOrderFocus({id,at:Date.now()});}
+  useEffect(()=>{if(navigation?.id)openOrder(navigation.id)},[navigation]);
+  useEffect(()=>{if(tab!=='ordres'||!orderFocus)return;const t=setTimeout(()=>orderRefs.current[orderFocus.id]?.scrollIntoView({behavior:'smooth',block:'start'}),80);return()=>clearTimeout(t)},[tab,orderFocus]);
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [timelinePiece, setTimelinePiece] = useState(null);
   const [mNom, setMNom] = useState('');
@@ -40,6 +46,8 @@ export default function ChefView({ state, user, reload, search = '', navigation 
   const [editCustomType, setEditCustomType] = useState('');
   const [editMachineForm, setEditMachineForm] = useState({ nom: '', type: '', tauxHoraire: 2500, capaciteJourMin: 480, intervalleEntretienH: 200 });
   const [newOpByPiece, setNewOpByPiece] = useState({});
+  const [remainingPlanPieceId,setRemainingPlanPieceId]=useState(null);
+  const [estimateEdit,setEstimateEdit]=useState(null);
   const [materialRequest,setMaterialRequest] = useState(null);
   const [toast, setToast] = useState({ type: 'ok', text: '' });
 
@@ -198,6 +206,7 @@ export default function ChefView({ state, user, reload, search = '', navigation 
   async function addOperation(pieceId, piece) {
     const form = newOpByPiece[pieceId] || {};
     if (!form.libelle?.trim()) return showToast("Saisissez le libellé de l'opération.", 'err');
+    if(!form.estSousTraitance && !form.machineTypeRequis && form.machineSelectionType && !form.machineId) return showToast('Choisissez une machine du type sélectionné.', 'err');
     const declared=!!(piece.estRepriseEnCours||piece.suiviDeclare?.reprise);
     if(declared&&!form.estSousTraitance){
       if(!form.machineId&&!form.machineTypeRequis)return showToast('Choisissez explicitement la machine ou son type.', 'err');
@@ -342,14 +351,16 @@ export default function ChefView({ state, user, reload, search = '', navigation 
       </div>
 
       {/* Dashboard uses live workshop state and explicit actions, not a second scheduler. */}
-      {tab === 'dashboard' && <ChefToday state={state} ask={ask} onAdapt={()=>{setAdaptRequest({at:Date.now()});setTab('planning')}} onPlanning={()=>setTab('planning')} onSuivi={()=>setTab('suivi')} onNew={()=>setShowCreateModal(true)} onOrder={id=>{setExpanded(p=>({...p,[id]:true}));setTab('ordres')}} onResolveStop={resolveStop} onResolvePanne={resolvePanne}/>}
+      {tab === 'dashboard' && <ChefToday state={state} ask={ask} onAdapt={()=>{setAdaptRequest({at:Date.now()});setTab('planning')}} onPlanning={()=>setTab('planning')} onSuivi={()=>setTab('suivi')} onNew={()=>setShowCreateModal(true)} onOrder={openOrder} onResolveStop={resolveStop} onResolvePanne={resolvePanne}/>}
 
       {/* TAB 2: PLANNING & IA */}
-      {tab === 'suivi' && <AtelierSuivi state={state} user={user} reload={reload} onOrder={id=>{setExpanded(p=>({...p,[id]:true}));setTab('ordres')}} onPlanning={id=>{setFocusPieceRequest(id?{id,at:Date.now()}:null);setTab('planning')}} />}
+      {tab === 'suivi' && <AtelierSuivi state={state} user={user} reload={reload} onOrder={openOrder} onPlanning={id=>{setFocusPieceRequest(id?{id,at:Date.now()}:null);setTab('planning')}} />}
       <div className={tab === 'planning' ? 'block' : 'hidden'}>
         <ChefPlanningTab state={state} reload={reload} showToast={showToast} ask={ask} adaptRequest={adaptRequest} focusPieceRequest={focusPieceRequest} />
       </div>
 
+      {estimateEdit && <RemainingEstimateEdit op={estimateEdit.op} piece={estimateEdit.piece} onClose={()=>setEstimateEdit(null)} onSaved={reload} />}
+      {remainingPlanPieceId && state.pieces.find(p=>p.id===remainingPlanPieceId) && <RemainingPlanWizard piece={state.pieces.find(p=>p.id===remainingPlanPieceId)} state={state} onClose={()=>setRemainingPlanPieceId(null)} onSaved={reload} />}
       {/* TAB 3: ORDRES & GAMMES MULTI-OPERATIONS (REGLAGE vs USINAGE + SOUS-TRAITANCE) */}
       <div className={tab === 'ordres' ? 'block space-y-3' : 'hidden'}>
         {sortedPieces.map(p => {
@@ -372,7 +383,7 @@ export default function ChefView({ state, user, reload, search = '', navigation 
             : (isDeclaredPiece && !newOp.tempsPrevuMin ? null : Number(newOp.tempsPrevuMin || 60));
 
           return (
-            <div key={p.id} className="cyber-card p-4 text-xs space-y-3">
+            <div key={p.id} ref={el=>{orderRefs.current[p.id]=el}} className="cyber-card p-4 text-xs space-y-3">
               <button
                 type="button"
                 onClick={() => setExpanded(prev => ({ ...prev, [p.id]: !prev[p.id] }))}
@@ -405,6 +416,7 @@ export default function ChefView({ state, user, reload, search = '', navigation 
 
               {isOpen && (
                 <div className="space-y-4 pt-3 border-t border-[#1E2A38]">
+                  {isDeclaredPiece && !(p.operations||[]).length && <div className="rounded border border-cyan-800 bg-cyan-950/20 p-3"><p className="text-slate-200">Préparez les étapes à partir de votre suivi, sans démarrer ni publier automatiquement.</p><button type="button" onClick={()=>setRemainingPlanPieceId(p.id)} className="mt-2 rounded bg-cyan-400 px-3 py-2 font-semibold text-slate-950">Organiser le travail restant</button></div>}
                   <form key={`${p.id}-${p.machineId}-${p.operateurId}-${p.quantitePrevue}`} onSubmit={e => savePiece(p.id, e)} className="space-y-3">
                     <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-2">
                       <div>
@@ -473,7 +485,7 @@ export default function ChefView({ state, user, reload, search = '', navigation 
                               <span className="font-medium text-white truncate">{op.libelle}</span>
                             </div>
                             <div className="text-[11px] text-slate-400 font-mono-num mt-0.5">
-                              {op.estSousTraitance
+                              {op.remainingEstimateJson ? `Estimation restante initiale : ${op.tempsPrevuMin} min · avancement initial conservé` : op.estSousTraitance
                                 ? `Sous-traitant : ${op.sousTraitant || 'Externe'} (${op.dateEnvoi || '—'} → ${op.dateRetourPrevue || '—'})${Number(op.coutSousTraitance||0)>0?` · coût ${Number(op.coutSousTraitance).toLocaleString('fr-FR')} DZD`:''}`
                                 : `Régl. ${op.tempsReglageMin || 0}m + ${op.tempsUnitaireMin > 0 ? `${(op.quantiteAttendue>0?op.quantiteAttendue:p.quantitePrevue)}×${op.tempsUnitaireMin}m` : 'fixe'} = ${op.tempsPrevuMin}m`}
                             </div>
@@ -511,7 +523,7 @@ export default function ChefView({ state, user, reload, search = '', navigation 
                                 </select>
                                 {['En attente','En pause'].includes(op.statut) && <OperationRelay key={`${op.id}-${op.relaisJson||''}`} op={op} operators={operators} reload={reload}/>}
                               </div>
-                              <div className="md:col-span-3 flex flex-wrap items-center gap-1 text-[11px]"><span className="w-full text-slate-400">Réglage + temps par pièce · réel/prévu</span>
+                              {op.remainingEstimateJson ? <div className="md:col-span-3 text-[11px] text-cyan-200">Estimation restante à la dernière mise à jour : {op.tempsPrevuMin} min. Temps enregistré depuis l’organisation : {op.tempsReelMin} min. {['En attente','En pause'].includes(op.statut)&&<button type="button" className="block underline mt-1" onClick={()=>setEstimateEdit({op,piece:p})}>Corriger l’avancement ou le temps restant</button>}</div> : <div className="md:col-span-3 flex flex-wrap items-center gap-1 text-[11px]"><span className="w-full text-slate-400">Réglage + temps par pièce · réel/prévu</span>
                                 <input
                                   type="number"
                                   min="0"
@@ -534,7 +546,7 @@ export default function ChefView({ state, user, reload, search = '', navigation 
                                 />
                                 <span className="text-slate-400">m/pc</span>
                                 <span className="font-mono-num text-slate-300 ml-1">({op.tempsReelMin}/{op.tempsPrevuMin}m)</span>
-                              </div>
+                              </div>}
                             </>
                           ) : (
                             <div className="md:col-span-7 text-[11px] text-purple-300">
@@ -588,18 +600,24 @@ export default function ChefView({ state, user, reload, search = '', navigation 
                           {!newOp.estSousTraitance ? (
                             <>
                               <label className="sm:col-span-2 text-[11px] text-slate-400">Machine : mode
-                                <select aria-label="Mode machine nouvelle étape" value={newOp.machineTypeRequis || ''} onChange={e=>setNewOpByPiece(prev=>({...prev,[p.id]:{...newOp,machineTypeRequis:e.target.value}}))} className="w-full mt-1 p-1.5 rounded bg-[#111821] border border-[#1E2A38] text-slate-200">
+                                <select aria-label="Mode machine nouvelle étape" value={newOp.machineTypeRequis || ''} onChange={e=>setNewOpByPiece(prev=>({...prev,[p.id]:{...newOp,machineTypeRequis:e.target.value,machineId:'',machineSelectionType:''}}))} className="w-full mt-1 p-1.5 rounded bg-[#111821] border border-[#1E2A38] text-slate-200">
                                   <option value="">Machine imposée</option>{[...new Set(activeMachines.map(m=>m.type).filter(Boolean))].sort().map(t=><option value={t} key={t}>Automatique · {t}</option>)}
                                 </select>
                               </label>
-                              {!newOp.machineTypeRequis && <select aria-label="Machine imposée nouvelle étape"
-                                value={newOp.machineId || (isDeclaredPiece ? '' : activeMachines[0]?.id) || ''}
+                              {!newOp.machineTypeRequis && <>
+                              <label className="sm:col-span-2 text-[11px] text-slate-400">Type de machine
+                                <select aria-label="Type de machine imposée" value={newOp.machineSelectionType||''} onChange={e=>setNewOpByPiece(prev=>({...prev,[p.id]:{...newOp,machineSelectionType:e.target.value,machineId:''}}))} className="w-full mt-1 p-1.5 rounded bg-[#111821] border border-[#1E2A38] text-slate-200">
+                                  <option value="">Tous les types</option>{[...new Set(activeMachines.map(m=>m.type).filter(Boolean))].sort().map(t=><option value={t} key={t}>{t}</option>)}
+                                </select>
+                              </label>
+                              <select aria-label="Machine imposée nouvelle étape"
+                                value={newOp.machineId || (isDeclaredPiece || newOp.machineSelectionType ? '' : activeMachines[0]?.id) || ''}
                                 onChange={e => setNewOpByPiece(prev => ({ ...prev, [p.id]: { ...newOp, machineId: e.target.value } }))}
                                 className="sm:col-span-2 p-1.5 rounded bg-[#111821] border border-[#1E2A38]"
                               >
-                                {isDeclaredPiece&&<option value="">Choisir une machine</option>}
-                                {activeMachines.map(m => <option key={m.id} value={m.id}>{m.nom}</option>)}
-                              </select>}
+                                {(isDeclaredPiece||newOp.machineSelectionType)&&<option value="">Choisir une machine</option>}
+                                {activeMachines.filter(m=>!newOp.machineSelectionType||m.type===newOp.machineSelectionType).map(m => <option key={m.id} value={m.id}>{m.nom}</option>)}
+                              </select></>}
                               <select aria-label="Opérateur nouvelle étape"
                                 value={newOp.operateurId || (isDeclaredPiece ? '' : operators[0]?.id) || ''}
                                 onChange={e => setNewOpByPiece(prev => ({ ...prev, [p.id]: { ...newOp, operateurId: e.target.value } }))}
