@@ -803,7 +803,28 @@ async function getMaintenanceLogs() {
 // ---------- Initialisation ----------
 async function createSchema() {
   const sql = fs.readFileSync(path.join(__dirname, 'schema.pg.sql'), 'utf8');
-  await pgcore.getPool().query(sql);
+  // Un déploiement peut démarrer plusieurs instances ensemble. Toutes doivent
+  // prendre le même verrou AVANT les DDL, dans une transaction dédiée.
+  // L'ancienne version peut encore être active : si elle cause un interblocage,
+  // PostgreSQL annule la transaction et on recommence proprement.
+  const retryable = new Set(['40P01', '55P03', '40001']);
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const client = await pgcore.getPool().connect();
+    try {
+      await client.query('BEGIN');
+      await client.query("SELECT pg_advisory_xact_lock(hashtext('atelier-schema-v1'))");
+      await client.query(sql);
+      await client.query('COMMIT');
+      return;
+    } catch (err) {
+      try { await client.query('ROLLBACK'); } catch {}
+      if (!retryable.has(err.code) || attempt === 4) throw err;
+      console.warn(`PostgreSQL : schéma occupé (${err.code}), nouvelle tentative ${attempt + 2}/5.`);
+    } finally {
+      client.release();
+    }
+    await new Promise(resolve => setTimeout(resolve, 250 * (attempt + 1) + Math.floor(Math.random() * 250)));
+  }
 }
 
 async function seedInitialData() {
