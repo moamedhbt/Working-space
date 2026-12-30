@@ -18,6 +18,7 @@ const assert=require('assert');const {chromium}=require('playwright');const {spa
  browser=await chromium.launch({headless:true,args:['--no-sandbox']});
  const page=await browser.newPage({viewport:{width:1440,height:900}}),errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.goto(base);await page.getByRole('button',{name:'Directeur',exact:true}).click();await page.getByRole('button',{name:'Planning atelier',exact:true}).click();
+ await page.getByText(/Avancement déclaré ·/).click();
  await page.getByLabel('Étape pour Palier API').selectOption('link-op');
  page.once('dialog',dialog=>dialog.accept());
  const linked=page.waitForResponse(r=>r.url().endsWith(path)&&r.request().method()==='POST');
