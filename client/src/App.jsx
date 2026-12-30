@@ -11,6 +11,7 @@ import ChefView from './components/ChefView';
 import AtelierSuivi from './components/AtelierSuivi';
 import BeView from './components/BeView';
 import OperateurView from './components/OperateurView';
+import DirectorOperatorPanel from './components/DirectorOperatorPanel';
 import TvView from './components/TvView';
 
 class ViewErrorBoundary extends React.Component {
@@ -260,6 +261,7 @@ export default function App() {
       title: 'ATELIER',
       items: [
         ['chef', "Chef d'atelier", Wrench],
+        ['operator-desks', 'Postes opérateurs', Smartphone],
         ['be', "Bureau d'études", Box],
         ['tv', 'Écran TV', Tv]
       ]
@@ -404,6 +406,7 @@ export default function App() {
               </ViewErrorBoundary>
             </Pane>
           ))}
+          {isDir && visitedTabs['operator-desks'] && <Pane active={tab === 'operator-desks'}><ViewErrorBoundary><DirectorOperatorPanel state={state} reload={reload} /></ViewErrorBoundary></Pane>}
           {isDir && visitedTabs['suivi-of'] && <Pane active={tab === 'suivi-of'}><ViewErrorBoundary><AtelierSuivi state={state} user={user} reload={reload} onOrder={id=>{setChefNavigation({id,at:Date.now()});goTab('chef')}} onPlanning={id=>{setDirectionFocusPiece(id?{id,at:Date.now()}:null);goTab('planning')}} /></ViewErrorBoundary></Pane>}
           {visitedTabs.chef && (
             <Pane active={tab === 'chef'}>

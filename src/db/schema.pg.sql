@@ -549,3 +549,11 @@ CREATE TABLE IF NOT EXISTS remaining_plan_previews (
  payload TEXT NOT NULL, snapshot TEXT NOT NULL, createdatms BIGINT NOT NULL,
  expiresatms BIGINT NOT NULL, confirmedatms BIGINT, resultjson TEXT NOT NULL DEFAULT ''
 );
+
+-- Matière par étape : vide pour les anciennes gammes ; aucune disponibilité supposée.
+ALTER TABLE operations ADD COLUMN IF NOT EXISTS materialrequirementjson TEXT NOT NULL DEFAULT '';
+
+CREATE TABLE IF NOT EXISTS material_stage_previews (
+ id TEXT PRIMARY KEY, userid TEXT NOT NULL, operationid TEXT NOT NULL REFERENCES operations(id) ON DELETE CASCADE,
+ snapshot TEXT NOT NULL, payload TEXT NOT NULL, expiresatms BIGINT NOT NULL, confirmedatms BIGINT, resultjson TEXT NOT NULL DEFAULT ''
+);

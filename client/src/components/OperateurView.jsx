@@ -7,6 +7,7 @@ import { api } from '../api';
 import { compressImageFile } from '../utils/compressImage';
 import ModelViewer3D from './ModelViewer3D';
 import TimelineModal from './TimelineModal';
+import {useWorkshopDialog} from './WorkshopDialog';
 
 const STOP_REASONS = [
   { id: 'panne', label: 'Panne machine', target: 'Alerte Chef + Direction', cls: 'bg-red-500/15 border-red-500/40 text-red-300' },
@@ -16,7 +17,9 @@ const STOP_REASONS = [
   { id: 'pause', label: 'Pause / Fin de poste', target: 'Pause simple', cls: 'bg-slate-800 border-slate-600 text-slate-200' }
 ];
 
-export default function OperateurView({ state, user, reload }) {
+export default function OperateurView({ state, user, reload, directorMode = false }) {
+  const {ask,dialog}=useWorkshopDialog();
+  async function approve(label) { return !directorMode || await ask(`${label}\nPoste consulté : ${user.nom}. Cette action sera enregistrée sous votre compte Directeur. Elle ne commande pas physiquement la machine.`, {title:'Confirmation Direction',confirmLabel:'Confirmer'}); }
   const [busyOpId, setBusyOpId] = useState(null);
   const [stopModalOp, setStopModalOp] = useState(null); // { piece, op }
   const [stopCat, setStopCat] = useState('panne');
@@ -82,7 +85,9 @@ export default function OperateurView({ state, user, reload }) {
   }
 
   async function handleStart(pieceId, opId, file = null) {
+    if (busyOpId) return;
     setBusyOpId(opId);
+    if (!await approve(`Démarrer ou reprendre l’opération de ${pieceId} ?`)) {setBusyOpId(null);return;}
     try {
       let photoUrl = '';
       if (file) {
@@ -102,7 +107,9 @@ export default function OperateurView({ state, user, reload }) {
   }
 
   async function handlePause(opId) {
+    if (busyOpId) return;
     setBusyOpId(opId);
+    if (!await approve('Mettre cette opération en pause ?')) {setBusyOpId(null);return;}
     try {
       const res = await api(`/api/operations/${opId}/pause`, 'POST');
       notify('ok', `Opération mise en pause (temps cumulé : ${res.tempsReelMin} min).`);
@@ -115,9 +122,12 @@ export default function OperateurView({ state, user, reload }) {
   }
 
   async function handleSavePartial(op) {
+    const values = partialByOp[op.id] || { bonne: op.quantiteBonne || 0, rebut: op.quantiteRebut || 0 };
+    if (busyOpId) return;
     setBusyOpId(op.id);
+    if (!await approve(`Enregistrer ${values.bonne} pièce(s) bonnes et ${values.rebut} rebut(s) pour « ${op.libelle} » ?`)) {setBusyOpId(null);return;}
     try {
-      const vals = partialByOp[op.id] || { bonne: op.quantiteBonne || 0, rebut: op.quantiteRebut || 0 };
+      const vals = values;
       await api(`/api/operations/${op.id}/progress`, 'POST', {
         quantiteBonne: Number(vals.bonne) || 0,
         quantiteRebut: Number(vals.rebut) || 0
@@ -132,8 +142,9 @@ export default function OperateurView({ state, user, reload }) {
   }
 
   async function submitQualifiedStop() {
-    if (!stopModalOp) return;
+    if (!stopModalOp || busyOpId) return;
     setBusyOpId(stopModalOp.op.id);
+    if (!await approve(`Déclarer « ${STOP_REASONS.find(r=>r.id===stopCat)?.label} » pour « ${stopModalOp.op.libelle} » ?`)) {setBusyOpId(null);return;}
     try {
       await api(`/api/operations/${stopModalOp.op.id}/stop`, 'POST', {
         categorie: stopCat,
@@ -153,13 +164,15 @@ export default function OperateurView({ state, user, reload }) {
 
   async function handleFinish(pieceId, opId, e) {
     e.preventDefault();
+    const f = e.currentTarget;
+    const quantiteBonne = parseInt(f.qteBonne.value || '0', 10);
+    const quantiteRebut = parseInt(f.qteRebut.value || '0', 10);
+    const motifRebut = f.motifRebut?.value || '';
+    const file = f.photoFin?.files?.[0];
+    if (busyOpId) return;
     setBusyOpId(opId);
+    if (!await approve(`Terminer l’opération de ${pieceId} avec ${quantiteBonne} pièce(s) bonnes et ${quantiteRebut} rebut(s) ?`)) {setBusyOpId(null);return;}
     try {
-      const f = e.target;
-      const quantiteBonne = parseInt(f.qteBonne.value || '0', 10);
-      const quantiteRebut = parseInt(f.qteRebut.value || '0', 10);
-      const motifRebut = f.motifRebut?.value || '';
-      const file = f.photoFin?.files?.[0];
       let photoUrl = '';
       if (file) {
         const photo = await compressImageFile(file);
@@ -184,6 +197,7 @@ export default function OperateurView({ state, user, reload }) {
 
   return (
     <div className="max-w-lg mx-auto space-y-4">
+      {dialog}
       {/* TIMELINE MODAL */}
       <TimelineModal piece={timelinePiece} onClose={() => setTimelinePiece(null)} />
 
@@ -451,8 +465,10 @@ export default function OperateurView({ state, user, reload }) {
               </div>
             </div>
 
+            {/* Matière spécifique : une date estimée ne vaut pas disponibilité. */}
+            {op.materialRequirementJson && (()=>{let requirement;try{requirement=JSON.parse(op.materialRequirementJson)}catch{};return !requirement||requirement.confirmedAvailable!==true ? <div className="p-2 rounded bg-amber-500/10 border border-amber-500/40 text-amber-200 text-xs">Matière {requirement?.name||'de cette étape'} en attente de confirmation. Faites vérifier sa disponibilité ; aucun démarrage physique automatique.</div> : null;})()}
             {/* START OR RESUME */}
-            {(op.statut === 'En attente' || op.statut === 'En pause') && !matBlocked && !waitingPrev && (
+            {(op.statut === 'En attente' || op.statut === 'En pause') && !matBlocked && !waitingPrev && (!op.materialRequirementJson || (()=>{try{return JSON.parse(op.materialRequirementJson)?.confirmedAvailable===true}catch{return false}})()) && (
               <div className="flex flex-col sm:flex-row gap-2">
                 <button
                   type="button"

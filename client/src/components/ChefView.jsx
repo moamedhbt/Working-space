@@ -1,3 +1,4 @@
+import MaterialStageControl from './MaterialStageControl';
 import RemainingEstimateEdit from './RemainingEstimateEdit';
 import RemainingPlanWizard from './RemainingPlanWizard';
 import SuiviResume from './SuiviResume';
@@ -492,6 +493,8 @@ export default function ChefView({ state, user, reload, search = '', navigation 
                             {op.sousTraitanceEnRetard && op.statut !== 'Terminée' && <div className="text-[11px] text-amber-300 font-semibold mt-0.5">⏰ Retard de sous-traitance : {op.sousTraitanceRetardJours} jour(s) (retour prévu {op.dateRetourPrevue})</div>}
                             {!op.estSousTraitance && op.quantiteAttendue > 0 && op.quantiteAttendue < p.quantitePrevue && <div className="text-[11px] text-amber-300 mt-0.5">Rebut à l’étape précédente : cette étape attend {op.quantiteAttendue} pièce(s) bonne(s) au lieu de {p.quantitePrevue}</div>}
                           </div>
+
+                          {!op.estSousTraitance && <MaterialStageControl key={`${op.id}-${op.materialRequirementJson||''}`} op={op} reload={reload}/>}
 
                           {!op.estSousTraitance ? (
                             <>

@@ -40,6 +40,7 @@
  "tempsunitairemin": "tempsUnitaireMin",
  "tempsprevumin": "tempsPrevuMin",
  "remainingestimatejson": "remainingEstimateJson",
+ "materialrequirementjson": "materialRequirementJson",
  "tempsreelmin": "tempsReelMin",
  "startedat": "startedAt",
  "quantitebonne": "quantiteBonne",

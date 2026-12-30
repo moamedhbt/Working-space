@@ -1,4 +1,5 @@
 const {readRelay}=require('./operationRelay');
+const {materialGate}=require('./materialStagePolicy');
 // Deterministic planning proposal. Dates are wall-clock minutes in the workshop timezone.
 // This module never writes production data; publishing must independently revalidate the snapshot.
 const DAY = 1440;
@@ -113,6 +114,7 @@ function remainingOperationMinutes(piece, op, elapsed = 0) {
 function createProposal({pieces,machines,users,settings,now=wallNow(),priorityFirst=null,unavailable=[],preservedSegments=null}) {
   const cal=makeCalendar(settings), byMachine=new Map(machines.map(m=>[m.id,m])), byUser=new Map(users.map(u=>[u.id,u]));
   const busy=new Map(), blockers=[], warnings=[], operations=[], blockedPieceIds=new Set(), fatal=[], publishablePieceIds=[];
+  const materialDeferredOperationIds=[];
   const all=pieces.filter(p=>!p.archived&&!['Clôturé','Refusé'].includes(p.statut));
   const relayUsers=new Set(all.flatMap(p=>(p.operations||[]).filter(o=>o.statut!=='Terminée').flatMap(o=>readRelay(o.relaisJson).map(s=>s.operatorId))));
   // Les OF concernés par un relais sont recalculés ensemble pour contrôler les
@@ -124,6 +126,8 @@ function createProposal({pieces,machines,users,settings,now=wallNow(),priorityFi
   // Les relais réellement en cours réservent conservativement la machine et les
   // deux personnes jusqu'à la fin estimée : on ne sait pas qui est présent.
   for(const p of all) for(const op of p.operations||[]) if(op.statut==='En cours') {
+    const material=materialGate(op);
+    if(!material.ready){const message=`${p.id} · ${op.libelle} : ${material.reason} Opération déjà en cours : vérifiez physiquement, aucun arrêt automatique.`;warnings.push(message);fatal.push(message);}
     const m=byMachine.get(op.machineId);
     if(!m) { const message=`${p.id} : machine de l'opération en cours introuvable`; blockers.push(message); fatal.push(message); blockedPieceIds.add(p.id); continue; }
     const elapsed=op.startedAt>0?Math.max(0,Math.floor((Date.now()-op.startedAt)/60000)):0;
@@ -162,7 +166,7 @@ function createProposal({pieces,machines,users,settings,now=wallNow(),priorityFi
     for (const p of all) {
       if (!p.planningValide || p.id===priorityFirst || !p.validationDirection || (!p.beValide&&!p.beNonRequis) || !p.chefValide || (!p.chuteDispo&&!p.achatFait)) continue;
       const pending=(p.operations||[]).filter(o=>o.statut!=='Terminée').sort((a,b)=>a.ordre-b.ordre);
-      if (!pending.length || pending.some(o=>o.relaisJson||o.statut!=='En attente'||o.estSousTraitance||(p.stops||[]).some(s=>s.operationId===o.id&&s.statut==='Ouvert'))) continue;
+      if (!pending.length || pending.some(o=>!materialGate(o).ready||o.relaisJson||o.statut!=='En attente'||o.estSousTraitance||(p.stops||[]).some(s=>s.operationId===o.id&&s.statut==='Ouvert'))) continue;
       let prior=now, valid=true; const entries=[], local=[];
       for (const op of pending) {
         const m=byMachine.get(op.machineId), u=byUser.get(op.operateurId), seg=preservedSegments[op.id];
@@ -211,11 +215,16 @@ function createProposal({pieces,machines,users,settings,now=wallNow(),priorityFi
     if(!p.chefValide) reasons.push('chef');
     if(!p.chuteDispo&&!p.achatFait) reasons.push('matière');
     if(reasons.length) { blockers.push(`${p.id} : ${reasons.join(', ')}`);blockedPieceIds.add(p.id);continue; }
-    let prev=now, failed=false;
+    let prev=now, failed=false, materialWaiting=false;
     const beforeBusy = new Map(busy), beforeOps = operations.length;
     for(const op of [...(p.operations||[])].sort((a,b)=>a.ordre-b.ordre)) {
       if(op.statut==='Terminée') continue;
       if(op.statut==='En cours') { prev=Math.max(prev,busy.get(op.machineId)||now);continue; }
+      const gate=materialGate(op);
+      if(materialWaiting||!gate.ready) {
+        if(!materialWaiting)warnings.push(`${p.id} · ${op.libelle} : ${gate.reason} Cette étape et les suivantes ne sont pas planifiées ; aucun arrêt physique automatique.`);
+        materialWaiting=true;materialDeferredOperationIds.push(op.id);continue;
+      }
       if(op.statut==='Panne machine'||(p.stops||[]).some(s=>s.operationId===op.id&&s.statut==='Ouvert')) {
         blockers.push(`${p.id} · ${op.libelle} : arrêt non résolu`); failed=true;break;
       }
@@ -252,10 +261,11 @@ function createProposal({pieces,machines,users,settings,now=wallNow(),priorityFi
       prev=slot.end; busy.set(m.id,slot.end);
     }
     if (failed) { blockedPieceIds.add(p.id); busy.clear(); for(const [k,v] of beforeBusy) busy.set(k,v); operations.splice(beforeOps); }
-    if(!failed && (p.operations||[]).some(o=>o.statut!=='Terminée')) publishablePieceIds.push(p.id);
-    if(!failed && p.delai && ymd(prev)>p.delai) warnings.push(`${p.id} : fin estimée ${ymd(prev)}, délai ${p.delai}`);
+    if(!failed && materialWaiting && operations.length===beforeOps && !operations.some(o=>o.pieceId===p.id&&o.running)) {blockedPieceIds.add(p.id);blockers.push(`${p.id} : aucune étape disponible avant réception matière.`);}
+    else if(!failed && (p.operations||[]).some(o=>o.statut!=='Terminée')) publishablePieceIds.push(p.id);
+    if(!failed && !materialWaiting && p.delai && ymd(prev)>p.delai) warnings.push(`${p.id} : fin estimée ${ymd(prev)}, délai ${p.delai}`);
   }
-  return {operations,blockers,warnings,preservedPieceIds:[...fixedPieces.keys()],blockedPieceIds:[...blockedPieceIds],publishablePieceIds,fatal,generatedAt:new Date().toISOString()};
+  return {operations,blockers,warnings,materialDeferredOperationIds,preservedPieceIds:[...fixedPieces.keys()],blockedPieceIds:[...blockedPieceIds],publishablePieceIds,fatal,generatedAt:new Date().toISOString()};
 }
 module.exports={parseDate,parseTime,allocate,makeCalendar,wallNow,createProposal,remainingOperationMinutes};
 
@@ -348,3 +358,19 @@ function moveOperation({proposal,piece,operationId,machines,settings,unavailable
   return {segments:candidate.segments};
 }
 module.exports.moveOperation=moveOperation;
+
+// Explanation only: never change an operation, fabricate progress or publish a plan.
+function pastStartWarnings(changes,pieces,now=wallNow()) {
+  const byOp=new Map(pieces.flatMap(p=>(p.operations||[]).map(o=>[o.id,{piece:p,op:o}])));
+  const warnings=[];
+  for(const c of changes||[]) {
+    const entry=byOp.get(c.opId), first=c.beforeSlots?.[0];
+    if(!entry?.piece.planningValide || entry.op.statut!=='En attente' || !c.segmentsChanged || !first)continue;
+    try {
+      if(parseDate(first.date)+parseTime(first.start)>=now)continue;
+      warnings.push(`${entry.piece.id} · ${entry.op.libelle} : début publié ${first.date} ${first.start} déjà passé ; étape toujours enregistrée en attente. Le brouillon recalcule le créneau, sans conclure que le travail a commencé. Vérifiez la situation réelle : fermez l’aperçu pour corriger ou démarrer l’étape si nécessaire, puis recalculez ; sinon vérifiez le nouveau créneau avant publication. D’autres contraintes peuvent aussi intervenir.`);
+    } catch {}
+  }
+  return warnings;
+}
+module.exports.pastStartWarnings=pastStartWarnings;

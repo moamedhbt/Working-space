@@ -50,7 +50,8 @@ const { createTestDb, dropTestDb, envFor } = require('./test-db-pg');
     assert.equal((await fetch(base + fileUrl, { headers: { Authorization: `Bearer ${dir}` } })).status, 200);
 
     const estimateMeta=JSON.stringify({mode:'fixed',baseCompleted:0,baseElapsed:0});
-    await sql.query('UPDATE operations SET remainingestimatejson=$1 WHERE pieceid=$2',[estimateMeta,pid]);
+    const materialMeta=JSON.stringify({name:'inox',confirmedAvailable:false});
+    await sql.query('UPDATE operations SET remainingestimatejson=$1,materialrequirementjson=$2 WHERE pieceid=$3',[estimateMeta,materialMeta,pid]);
 
     // 2. Télécharge l'archive ZIP complète
     const zipRes = await fetch(base + '/api/admin/download-full-backup', { headers: { Authorization: `Bearer ${dir}` } });
@@ -80,7 +81,7 @@ const { createTestDb, dropTestDb, envFor } = require('./test-db-pg');
     const suivi = (await sql.query('SELECT * FROM of_suivi_declare WHERE pieceid=$1',[pid])).rows[0];
     assert(suivi && Number(suivi.quantiteusinee)===2 && Number(suivi.quantitefinie)===1 && suivi.quantitelivree===null, 'suivi restauré avec quantités inconnues');
     assert.equal(JSON.parse(suivi.reprisejson).tempsRestantMin,90,'informations reprise restaurées');
-    const restoredMeta=(await sql.query('SELECT remainingestimatejson FROM operations WHERE pieceid=$1',[pid])).rows[0];assert.equal(restoredMeta.remainingestimatejson,estimateMeta,'estimation restante conservée dans la sauvegarde');
+    const restoredMeta=(await sql.query('SELECT remainingestimatejson,materialrequirementjson FROM operations WHERE pieceid=$1',[pid])).rows[0];assert.equal(restoredMeta.remainingestimatejson,estimateMeta,'estimation restante conservée dans la sauvegarde');assert.equal(restoredMeta.materialrequirementjson,materialMeta,'condition matière conservée après restauration');
     const dedupe = (await sql.query('SELECT * FROM ai_new_of_requests WHERE requestkey=$1',['restore-check-1234'])).rows[0];assert(dedupe && dedupe.pieceid===pid, 'clé anti-doublon restaurée');
     assert.equal((await fetch(base + fileUrl, { headers: { Authorization: `Bearer ${dir}` } })).status, 200);
     assert.equal((await sql.query("SELECT count(*)::int AS n FROM direction_insight_decisions WHERE alert_id='test-alert'")).rows[0].n,1);

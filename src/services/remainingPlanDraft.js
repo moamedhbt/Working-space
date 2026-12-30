@@ -18,7 +18,13 @@ function makeRemainingPlan({piece,declared,machines,users,stages,linkStageIndex=
   if((s.machineId&&!machine)||(s.operatorId&&!user)||(s.mode!=='done'&&(!user||(!automatic&&!machine)||(automatic&&(!s.machineType||!candidates.length)))))fail(`Étape ${i+1} : choisissez une machine ou un type disponible et un opérateur valide.`);
   if(automatic&&s.machineId)fail(`Étape ${i+1} : choisissez soit le mode automatique, soit une machine imposée.`);
   if(!automatic&&s.machineType && (!machine||machine.type!==s.machineType))fail(`Étape ${i+1} : machine et type incompatibles.`);
-  return {ordre:i+1,libelle:s.libelle.trim(),machineId:machine?.id||null,machine:automatic?`Automatique : ${s.machineType}`:(machine?.nom||null),machineTypeRequis:automatic?s.machineType:'',operatorId:user?.id||null,operateur:user?.nom||null,...result,...(s.mode==='unit'?{unitMinutes:s.unitMinutes,setupRemainingMinutes:s.setupRemainingMinutes}:{})};
+  let materialRequirement=null;
+  if(s.materialRequirement!=null) {
+   const m=s.materialRequirement;
+   if(!m||typeof m.name!=='string'||!m.name.trim()||m.name.trim().length>120||typeof m.confirmedAvailable!=='boolean'||s.mode==='done')fail(`Étape ${i+1} : condition matière invalide.`);
+   materialRequirement={name:m.name.trim(),confirmedAvailable:m.confirmedAvailable};
+  }
+  return {materialRequirement,ordre:i+1,libelle:s.libelle.trim(),machineId:machine?.id||null,machine:automatic?`Automatique : ${s.machineType}`:(machine?.nom||null),machineTypeRequis:automatic?s.machineType:'',operatorId:user?.id||null,operateur:user?.nom||null,...result,...(s.mode==='unit'?{unitMinutes:s.unitMinutes,setupRemainingMinutes:s.setupRemainingMinutes}:{})};
  });
  for(let i=1;i<rows.length;i++)if(rows[i].completed>rows[i-1].completed)fail(`Étape ${i+1} : l’avancement dépasse celui de l’étape précédente ; vérifiez l’ordre ou les quantités.`);
  if(linkStageIndex!==null){

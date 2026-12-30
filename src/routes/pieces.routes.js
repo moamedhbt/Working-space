@@ -136,6 +136,7 @@ async function runOperationAction(op, piece, action, body, reqUser) {
     if (!piece.beValide && !piece.beNonRequis) return { status: 400, error: 'Validation BE manquante' };
     if (!piece.chefValide) return { status: 400, error: 'Validation du chef manquante' };
     if (!piece.planningValide) return { status: 400, error: 'Planning non publié par le chef ou la Direction' };
+    const gate=require('../services/materialStagePolicy').materialGate(op);if(!gate.ready)return {status:400,error:gate.reason};
     if (op.estSousTraitance) return { status: 400, error: 'Opération sous-traitée : utilisez le suivi de sous-traitance' };
     if (op.statut === 'En cours') return { status: 400, error: 'Cette opération est déjà en cours' };
     if (!['En attente', 'En pause'].includes(op.statut)) return { status: 400, error: 'Cette opération ne peut pas être démarrée dans son état actuel' };
@@ -175,6 +176,9 @@ async function runOperationAction(op, piece, action, body, reqUser) {
       const lockedPiece=await queryOne('SELECT * FROM pieces WHERE id=? FOR UPDATE',[piece.id]);
       if(!lockedPiece || lockedPiece.trashedatms || !lockedPiece.planningValide)return 'OF indisponible ou planning à vérifier.';
       if(!current||!['En attente','En pause'].includes(current.statut)||current.machineId!==op.machineId||current.operateurId!==op.operateurId||current.relaisJson!==op.relaisJson)return 'Opération modifiée : actualisez et réessayez.';
+      const lockedGate=require('../services/materialStagePolicy').materialGate(current);if(!lockedGate.ready)return lockedGate.reason;
+      const hasMaterialStages=await queryOne("SELECT id FROM operations WHERE pieceid=? AND materialrequirementjson<>'' LIMIT 1",[piece.id]);
+      if(hasMaterialStages){const published=await queryOne('SELECT * FROM planning_published_segments WHERE opid=?',[op.id]);if(!published||published.fingerprint!==require('../services/segmentFingerprint')(current))return 'Cette étape ne possède pas de créneau publié valide ; recalculez le planning.';}
       if(!lockedMachine||!lockedMachine.actif||lockedMachine.enPanne)return 'Machine indisponible.';
       const active=await queryAll("SELECT id,machineId,operateurId,relaisJson FROM operations WHERE statut='En cours' AND id<>?",[op.id]);
       if(active.some(other=>other.machineId===op.machineId))return 'Machine déjà occupée par une autre opération en cours.';
@@ -1344,6 +1348,41 @@ router.delete('/operations/:opId', auth, requireRole('directeur', 'chef'), async
   await logAudit(req.user, 'OPÉRATION SUPPRIMÉE', `${op.pieceId} · ${op.libelle}`);
   res.json({ ok: true });
 });
+
+// Confirmation explicite, état concurrent vérifié ; aucun mouvement de stock ni démarrage.
+const cryptoMaterial=require('crypto');
+async function materialStageState(id,lock=false){
+ const ref=await queryOne('SELECT pieceid FROM operations WHERE id=?',[id]);if(!ref)throw Object.assign(new Error('Étape introuvable.'),{status:404});
+ const ops=await queryAll(`SELECT * FROM operations WHERE pieceid=? ORDER BY id${lock?' FOR UPDATE':''}`,[ref.pieceId]);
+ const piece=await queryOne(`SELECT * FROM pieces WHERE id=?${lock?' FOR UPDATE':''}`,[ref.pieceId]);const op=ops.find(x=>x.id===id);
+ if(!piece||!op||piece.trashedatms||piece.archived||['Clôturé','Refusé'].includes(piece.statut)||!['En attente','En pause'].includes(op.statut))throw Object.assign(new Error('Étape indisponible : mettez-la en pause avant de modifier la matière.'),{status:409});
+ return {op,piece,hash:cryptoMaterial.createHash('sha256').update(JSON.stringify({op,piece})).digest('hex')};
+}
+function materialPayload(value){
+ if(value===null)return null;
+ if(!value||typeof value.name!=='string'||!value.name.trim()||value.name.trim().length>120||typeof value.confirmedAvailable!=='boolean')throw Object.assign(new Error('Matière ou disponibilité invalide.'),{status:400});
+ return {name:value.name.trim(),confirmedAvailable:value.confirmedAvailable};
+}
+router.post('/operations/:opId/material-preview',auth,requireRole('directeur','chef'),async(req,res,next)=>{try{
+ if(!req.body||!Object.hasOwn(req.body,'requirement'))throw Object.assign(new Error('Condition matière manquante.'),{status:400});
+ const desired=materialPayload(req.body.requirement),state=await materialStageState(req.params.opId),id=cryptoMaterial.randomUUID();
+ await runSql('INSERT INTO material_stage_previews(id,userid,operationid,snapshot,payload,expiresatms) VALUES(?,?,?,?,?,?)',[id,req.user.id,req.params.opId,state.hash,JSON.stringify(desired),Date.now()+30*60000]);
+ res.json({id,operation:state.op.libelle,before:state.op.materialRequirementJson||'',after:desired,warning:'Aucun stock, arrêt physique ou démarrage automatique ; le planning devra être recalculé.'});
+}catch(e){if(e.status)return res.status(e.status).json({error:e.message});next(e)}});
+router.post('/operations/:opId/material-confirm',auth,requireRole('directeur','chef'),async(req,res,next)=>{try{
+ const result=await transaction(async()=>{
+  const draft=await queryOne('SELECT * FROM material_stage_previews WHERE id=? FOR UPDATE',[req.body?.id]);
+  if(!draft||draft.userId!==req.user.id||draft.operationId!==req.params.opId)throw Object.assign(new Error('Aperçu introuvable.'),{status:404});
+  if(draft.confirmedatms)return JSON.parse(draft.resultjson);
+  if(Number(draft.expiresatms)<=Date.now())throw Object.assign(new Error('Aperçu expiré.'),{status:409});
+  const state=await materialStageState(req.params.opId,true);if(state.hash!==draft.snapshot)throw Object.assign(new Error('Données modifiées : refaites l’aperçu.'),{status:409});
+  const requirement=materialPayload(JSON.parse(draft.payload));await runSql('UPDATE operations SET materialrequirementjson=? WHERE id=?',[requirement?JSON.stringify(requirement):'',state.op.id]);
+  await runSql('UPDATE pieces SET planningvalide=0 WHERE id=?',[state.piece.id]);
+  await logAudit(req.user,'MATIÈRE ÉTAPE MODIFIÉE',`${state.piece.id} · ${state.op.libelle} · ${requirement?requirement.name+' : '+(requirement.confirmedAvailable?'disponible confirmée':'en attente'):'condition retirée'}`);
+  await logPieceEvent(state.piece.id,req.user,'matiere_etape','Condition matière modifiée',`${state.op.libelle} · ${requirement?requirement.name+' : '+(requirement.confirmedAvailable?'disponible confirmée':'en attente'):'condition retirée'} ; planning à recalculer.`);
+  const result={ok:true,requirement};await runSql('UPDATE material_stage_previews SET confirmedatms=?,resultjson=? WHERE id=?',[Date.now(),JSON.stringify(result),draft.id]);return result;
+ });res.json(result);
+}catch(e){if(e.status)return res.status(e.status).json({error:e.message});next(e)}});
 
 router.post('/operations/:opId/:action', auth, async (req, res) => {
   const { opId, action } = req.params;

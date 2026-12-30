@@ -1,0 +1,12 @@
+'use strict';
+const assert=require('assert');const {materialGate,classifyMaterialStages}=require('../src/services/materialStagePolicy');
+const first={id:'tournage',statut:'En attente'},second={id:'bague',statut:'En attente',materialRequirement:{name:'inox',confirmedAvailable:false}},third={id:'finitions',statut:'En attente'};
+const baseline=JSON.stringify([first,second,third]);let result=classifyMaterialStages([first,second,third]);assert.deepEqual(result.ready,['tournage']);assert.deepEqual(result.waiting.map(x=>x.id),['bague','finitions']);assert.match(result.waiting[0].reason,/inox/);assert.equal(JSON.stringify([first,second,third]),baseline);
+result=classifyMaterialStages([first,{...second,materialRequirement:{name:'inox',confirmedAvailable:true}},third]);assert.deepEqual(result.ready,['tournage','bague','finitions']);
+assert.equal(materialGate({materialRequirement:{name:'inox',confirmedAvailable:'true'}}).ready,false);
+assert.equal(materialGate({materialRequirement:{name:'inox',expectedDate:'2027-01-10'}}).ready,false);
+assert.equal(materialGate({materialRequirement:{name:'',confirmedAvailable:true}}).ready,false);
+assert.equal(materialGate({}).ready,true);
+result=classifyMaterialStages([first,{...second,statut:'En cours'}]);assert.equal(result.waiting[0].running,true);
+assert.deepEqual(classifyMaterialStages([{...first,statut:'Terminée'},second]).ready,[]);
+console.log('✅ Matière par étape : première étape distincte, disponibilité explicite et aucune déduction d’arrêt.');

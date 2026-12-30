@@ -23,9 +23,13 @@ const assert=require('assert');const {chromium}=require('playwright');const {spa
  const linked=page.waitForResponse(r=>r.url().endsWith(path)&&r.request().method()==='POST');
  await page.getByRole('button',{name:'Lier les 40 pièces à cette étape'}).click();assert.equal((await linked).status(),200);
  await page.getByText('40 pièce(s) liées à Tournage.').waitFor();
- page.once('dialog',dialog=>dialog.accept());
+ let nativeDialogs=0,startRequests=0;page.on('dialog',dialog=>{nativeDialogs++;dialog.dismiss()});page.on('request',r=>{if(r.url().endsWith('/api/operations/link-op/start')&&r.method()==='POST')startRequests++});
+ await page.getByRole('button',{name:'Démarrer cette étape'}).click();
+ const confirmation=page.getByRole('group',{name:'Confirmation du démarrage'});await confirmation.getByText('Démarrer « Tournage » ?').waitFor();
+ await confirmation.getByRole('button',{name:'Annuler'}).click();assert.equal(startRequests,0);assert.equal((await sql.query("SELECT statut FROM operations WHERE id='link-op'")).rows[0].statut,'En attente');
+ await page.getByRole('button',{name:'Démarrer cette étape'}).click();
  const started=page.waitForResponse(r=>r.url().endsWith('/api/operations/link-op/start')&&r.request().method()==='POST');
- await page.getByRole('button',{name:'Démarrer cette étape'}).click();const startResponse=await started;assert.equal(startResponse.status(),400);const startBody=await startResponse.json();assert(startBody.error);await page.getByText(startBody.error,{exact:true}).first().waitFor();
+ await confirmation.getByRole('button',{name:'Confirmer le démarrage'}).click();const startResponse=await started;assert.equal(nativeDialogs,0);assert.equal(startRequests,1);assert.equal(startResponse.status(),400);const startBody=await startResponse.json();assert(startBody.error);await page.getByText(startBody.error,{exact:true}).first().waitFor();
  assert.deepEqual(errors,[]);console.log('✅ Navigateur : sélection, confirmation et refus de démarrage non validé');
 
  assert((await request(path,director,body)).data.already);

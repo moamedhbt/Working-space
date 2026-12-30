@@ -1,6 +1,6 @@
 const express = require('express');
 const crypto = require('crypto');
-const { createProposal, findEarlierGap, moveOperation, parseDate, parseTime } = require('../services/workshopPlanner');
+const { createProposal, findEarlierGap, moveOperation, parseDate, parseTime, pastStartWarnings } = require('../services/workshopPlanner');
 const { callConfiguredAiRaw } = require('../services/planAnalyzer');
 const directionConversations = require('../db/directionConversations');
 const {prepareSuivi,confirmSuivi}=require('../services/ofSuiviPreview');
@@ -39,7 +39,7 @@ function parseMinutesDiff(debutStr, finStr) {
 // Legacy health check only. Workshop data is served by the authenticated /tv/board.
 router.get('/tv', (req, res) => {
   res.set('Cache-Control', 'no-store');
-  res.json({ ok: true, version: 'organisation-restante-1' });
+  res.json({ ok: true, version: 'matiere-et-postes-1' });
 });
 
 // Dedicated, read-only display projection. Never expose drafts, prices or file details.
@@ -102,12 +102,7 @@ async function planningSnapshot() {
     settings: await getSettings()
   };
 }
-function segmentFingerprint(op) {
-  const fields=[op.machineId,op.datePlanifiee,op.debutStr,op.finStr,op.tempsPrevuMin];
-  if(op.relaisJson)fields.push(op.relaisJson);
-  if(op.remainingEstimateJson)fields.push(op.remainingEstimateJson);
-  return JSON.stringify(fields);
-}
+const segmentFingerprint = require('../services/segmentFingerprint');
 async function planningHash() {
   return crypto.createHash('sha256').update(JSON.stringify(await planningSnapshot())).digest('hex');
 }
@@ -137,6 +132,7 @@ async function proposalChanges(proposal, pieces) {
   return changedRows.filter(x=>x.changed);
 }
 async function saveProposal(reqUser, priorityFirst = null, reassignment = null, preservePublished = false, operationEdit = null) {
+  const initialHash=await planningHash();
   const pieces = await getEnrichedPieces("WHERE p.statut NOT IN ('Clôturé', 'Refusé')");
   const machines = await queryAll('SELECT * FROM machines ORDER BY id');
   const users = await queryAll('SELECT id, nom, role, actif FROM users ORDER BY id');
@@ -160,9 +156,12 @@ async function saveProposal(reqUser, priorityFirst = null, reassignment = null, 
   if (operationEdit) proposal.operationEdit = operationEdit;
   proposal.version = 6;
   proposal.changes = await proposalChanges(proposal, pieces);
+  proposal.warnings.push(...pastStartWarnings(proposal.changes, pieces));
+  const finalHash=await planningHash();
+  if(initialHash!==finalHash)throw Object.assign(new Error('Les données ont changé pendant le calcul. Recalculez.'),{status:409});
   const id = crypto.randomUUID();
   await runSql('INSERT INTO planning_drafts (id, snapshotHash, payload, createdAtMs, createdBy) VALUES (?, ?, ?, ?, ?)',
-    [id, await planningHash(), JSON.stringify(proposal), Date.now(), reqUser.id]);
+    [id, finalHash, JSON.stringify(proposal), Date.now(), reqUser.id]);
   return {id, ...proposal};
 }
 // Constatations actives : lecture des données réelles, calcul déterministe, jamais d'action métier automatique.
@@ -1011,6 +1010,9 @@ router.post('/planning/drafts/:id/publish', auth, requireRole('directeur', 'chef
     // Verrouiller la proposition évite une double publication lors de confirmations simultanées.
     const locked=await queryOne('SELECT id FROM planning_drafts WHERE id=? FOR UPDATE',[draft.id]);
     if(!locked)throw Object.assign(new Error('Brouillon déjà publié ou annulé.'),{status:409});
+    // Sérialise la publication avec les changements d'étape et de matière.
+    await queryAll('SELECT id FROM operations ORDER BY id FOR UPDATE');
+    await queryAll('SELECT id FROM pieces ORDER BY id FOR UPDATE');
     if(draft.snapshotHash!==await planningHash()) throw Object.assign(new Error('Planning modifié entre-temps'),{status:409});
     for(const item of plan.operations) {
       if(item.running) continue;
@@ -1025,6 +1027,8 @@ router.post('/planning/drafts/:id/publish', auth, requireRole('directeur', 'chef
       }
       updated.add(item.pieceId);
     }
+    // Ne jamais laisser un ancien créneau publié sur une étape désormais en attente de matière.
+    for (const id of plan.materialDeferredOperationIds || []) await runSql('DELETE FROM planning_published_segments WHERE opid=?',[id]);
     for (const id of plan.blockedPieceIds || []) await runSql('UPDATE pieces SET planningValide = 0 WHERE id = ?', [id]);
     for(const id of updated) {
       await runSql('UPDATE pieces SET planningValide = 1 WHERE id = ?', [id]);
@@ -1098,13 +1102,14 @@ router.get('/planning/calendar', auth, requireRole('directeur', 'chef'), async (
   for (const p of pieces) for (const op of p.operations || []) {
     if (op.estSousTraitance || op.statut === 'Terminée') continue;
     const saved = publishedSegments.get(op.id);
+    const hasMaterialStage=(p.operations||[]).some(x=>!!x.materialRequirementJson);
     let slots = [];
     // Une correction invalide tout le planning de l’OF : ne pas réafficher
     // les anciens créneaux des autres étapes comme s'ils étaient à jour.
-    if (saved && (!op.remainingEstimateJson || p.planningValide) && saved.fingerprint === segmentFingerprint(op)) {
+    if (saved && (p.planningValide || (!op.remainingEstimateJson&&!hasMaterialStage)) && saved.fingerprint === segmentFingerprint(op)) {
       try { slots = JSON.parse(saved.segmentsJson); } catch {}
     }
-    if (!slots.length && !op.remainingEstimateJson) slots = segmentsForOperation(op, settings);
+    if (!slots.length && !op.remainingEstimateJson && !hasMaterialStage) slots = segmentsForOperation(op, settings);
     if (!slots.length) { unscheduled++; continue; }
     for (const slot of slots) segments.push({ ...slot, opId: op.id, pieceId: p.id, nom: p.nom,
       machineId: op.machineId, operateur: slot.operateurId ? (operatorNames.get(slot.operateurId)||'Opérateur indisponible') : op.operateur, libelle: op.libelle,

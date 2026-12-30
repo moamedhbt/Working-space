@@ -92,3 +92,14 @@ const neighbor=piece('neighbor',[op('neighbor-op','a',60)]);
 manualPlan.operations.push({opId:'neighbor-op',machineId:'a',segments:[{date:'2026-11-22',start:'10:00',end:'11:00',minutes:60}]});
 assert(moveOperation({proposal:manualPlan,piece:manualPiece,operationId:'mb',machines,settings,now,startDate:'2026-11-22',startTime:'10:00'}).error);
 console.log('✅ Déplacement manuel : horaires, précédence et collisions vérifiés');
+
+const {pastStartWarnings}=require('../src/services/workshopPlanner');
+const late={...piece('late',[op('late-op','a',60)]),planningValide:true};
+const lateChange={opId:'late-op',segmentsChanged:true,beforeSlots:[{date:'2026-11-22',start:'08:00',end:'09:00'}]};
+assert.match(pastStartWarnings([lateChange],[late],now+15)[0],/début publié 2026-11-22 08:00 déjà passé/);
+assert.match(pastStartWarnings([lateChange],[late],now+15)[0],/sans conclure que le travail a commencé/);
+assert.equal(pastStartWarnings([lateChange],[late],now).length,0);
+assert.equal(pastStartWarnings([{...lateChange,segmentsChanged:false}],[late],now+15).length,0);
+assert.equal(pastStartWarnings([lateChange],[{...late,planningValide:false}],now+15).length,0);
+assert.equal(pastStartWarnings([lateChange],[{...late,operations:[{...late.operations[0],statut:'En cours'}]}],now+15).length,0);
+console.log('✅ Explication du créneau passé : avertissement sans démarrage ni publication.');

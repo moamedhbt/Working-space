@@ -38,7 +38,7 @@ async function confirm(user,key){
   for(let i=0;i<plan.stages.length;i++){
    const x=plan.stages[i],id='op_'+crypto.randomUUID();ids.push(id);
    const meta=JSON.stringify({mode:x.mode,baseCompleted:x.completed,...(x.mode==='unit'?{unitMinutes:x.unitMinutes,setupRemainingMinutes:x.setupRemainingMinutes}:{})});
-   await runSql(`INSERT INTO operations(id,pieceid,ordre,libelle,machineid,operateurid,machinetyperequis,tempsreglagemin,tempsunitairemin,tempsprevumin,tempsreelmin,statut,quantitebonne,quantiteattendue,remainingestimatejson) VALUES(?,?,?,?,?,?,?,0,0,?,0,?,?,?,?)`,[id,draft.pieceId,(i+1)*10,x.libelle,x.machineId,x.operatorId,x.machineTypeRequis,x.minutes,x.mode==='done'?'Terminée':'En attente',x.completed,x.total,meta]);
+   await runSql(`INSERT INTO operations(id,pieceid,ordre,libelle,machineid,operateurid,machinetyperequis,tempsreglagemin,tempsunitairemin,tempsprevumin,tempsreelmin,statut,quantitebonne,quantiteattendue,remainingestimatejson,materialrequirementjson) VALUES(?,?,?,?,?,?,?,0,0,?,0,?,?,?,?,?)`,[id,draft.pieceId,(i+1)*10,x.libelle,x.machineId,x.operatorId,x.machineTypeRequis,x.minutes,x.mode==='done'?'Terminée':'En attente',x.completed,x.total,meta,x.materialRequirement?JSON.stringify(x.materialRequirement):'']);
   }
   if(plan.linkStageIndex!==null){const idx=plan.linkStageIndex;await runSql('UPDATE of_suivi_declare SET operationlieeid=?,quantiteliee=? WHERE pieceid=?',[ids[idx],plan.stages[idx].completed,draft.pieceId]);}
   await runSql('UPDATE pieces SET planningvalide=0,chefvalide=0 WHERE id=?',[draft.pieceId]);
